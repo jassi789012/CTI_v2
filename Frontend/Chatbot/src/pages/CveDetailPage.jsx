@@ -149,6 +149,17 @@ export default function CveDetailPage() {
   const exploitAvailable = exploitationInfo?.exploit_available
   const exploitSources = Array.isArray(exploitationInfo?.exploit_sources) ? exploitationInfo.exploit_sources : []
 
+  // EPSS data (from exploitation_info or top-level cve_details)
+  const epssScore = exploitationInfo?.epss_score ?? data.epss_score ?? null
+  const epssPercentile = exploitationInfo?.epss_percentile ?? data.epss_percentile ?? null
+
+  // CISA KEV data (from exploitation_info or top-level cve_details)
+  const kevListed = exploitationInfo?.known_exploited ?? data.kev_listed ?? false
+  const kevDateAdded = exploitationInfo?.kev_date_added ?? null
+  const kevDueDate = exploitationInfo?.kev_due_date ?? null
+  const kevRequiredAction = exploitationInfo?.kev_required_action ?? null
+  const kevRansomwareUse = exploitationInfo?.kev_ransomware_use ?? null
+
   // Affected local assets in local DB
   const affectedHosts = data.affected_hosts || []
 
@@ -167,13 +178,13 @@ export default function CveDetailPage() {
       })
     : products
 
-  // Combined references (NVD + OSINT sources)
+  // Combined references (NVD + OSINT)
   const nvdRefs = data.reference_urls || []
   const osintRefs = analysis?.chatgpt_references || []
   const allReferences = [...nvdRefs]
   osintRefs.forEach(cr => {
     if (cr && cr.url && !allReferences.some(r => (typeof r === 'string' ? r : r.url) === cr.url)) {
-      allReferences.push({ url: cr.url, tags: [cr.source || 'OSINT Source'] })
+      allReferences.push({ url: cr.url, tags: [cr.source || 'OSINT Reference'] })
     }
   })
 
@@ -540,13 +551,86 @@ export default function CveDetailPage() {
                   <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'rgba(224, 224, 232, 0.45)', letterSpacing: 0.5, display: 'block', marginBottom: 8 }}>
                     Known Exploit References & Sources ({exploitSources.length})
                   </span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {exploitSources.map((src, i) => (
-                      <span key={i} style={{ padding: '4px 10px', borderRadius: 6, background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.25)', color: '#fde047', fontSize: 12, fontFamily: 'JetBrains Mono, monospace' }}>
-                        {typeof src === 'object' ? JSON.stringify(src) : String(src)}
-                      </span>
-                    ))}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {exploitSources.map((src, i) => {
+                      const url = typeof src === 'object' ? src.url : String(src)
+                      const tags = typeof src === 'object' && Array.isArray(src.tags) ? src.tags : []
+                      return (
+                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <a href={url} target="_blank" rel="noopener noreferrer" style={{ color: '#60a5fa', fontSize: 12, fontFamily: 'JetBrains Mono, monospace', textDecoration: 'none', wordBreak: 'break-all' }}>
+                            {url}
+                          </a>
+                          {tags.map((tag, j) => (
+                            <span key={j} style={{ padding: '2px 6px', borderRadius: 4, background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.2)', color: '#fde047', fontSize: 10 }}>{tag}</span>
+                          ))}
+                        </div>
+                      )
+                    })}
                   </div>
+                </div>
+              )}
+
+              {/* EPSS Score */}
+              {epssScore !== null && (
+                <div style={{ marginTop: 14, padding: '12px 16px', background: 'rgba(99, 102, 241, 0.04)', borderRadius: 10, border: '1px solid rgba(99, 102, 241, 0.15)' }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'rgba(224, 224, 232, 0.45)', letterSpacing: 0.5, display: 'block', marginBottom: 10 }}>
+                    EPSS — Exploit Prediction Scoring System
+                  </span>
+                  <div style={{ display: 'flex', gap: 24, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: 28, fontWeight: 700, color: epssScore > 0.5 ? '#ef4444' : epssScore > 0.1 ? '#f59e0b' : '#22c55e', fontFamily: 'JetBrains Mono, monospace' }}>
+                        {(epssScore * 100).toFixed(2)}%
+                      </div>
+                      <div style={{ fontSize: 11, color: 'rgba(224, 224, 232, 0.5)', marginTop: 2 }}>Probability of exploitation in next 30 days</div>
+                    </div>
+                    {epssPercentile !== null && (
+                      <div style={{ textAlign: 'center' }}>
+                        <div style={{ fontSize: 22, fontWeight: 600, color: '#a78bfa', fontFamily: 'JetBrains Mono, monospace' }}>
+                          {(epssPercentile * 100).toFixed(1)}th
+                        </div>
+                        <div style={{ fontSize: 11, color: 'rgba(224, 224, 232, 0.5)', marginTop: 2 }}>Percentile (higher = more likely exploited)</div>
+                      </div>
+                    )}
+                    {/* EPSS visual bar */}
+                    <div style={{ flex: 1, minWidth: 120 }}>
+                      <div style={{ height: 8, borderRadius: 4, background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${Math.min(epssScore * 100, 100)}%`, borderRadius: 4, background: epssScore > 0.5 ? 'linear-gradient(90deg, #ef4444, #dc2626)' : epssScore > 0.1 ? 'linear-gradient(90deg, #f59e0b, #d97706)' : 'linear-gradient(90deg, #22c55e, #16a34a)', transition: 'width 0.6s ease' }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* CISA KEV Detail */}
+              {kevListed && kevDateAdded && (
+                <div style={{ marginTop: 14, padding: '12px 16px', background: 'rgba(239, 68, 68, 0.04)', borderRadius: 10, border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'rgba(224, 224, 232, 0.45)', letterSpacing: 0.5, display: 'block', marginBottom: 10 }}>
+                    CISA Known Exploited Vulnerability — Detail
+                  </span>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                    <div>
+                      <div style={{ fontSize: 10, color: 'rgba(224,224,232,0.4)', textTransform: 'uppercase', marginBottom: 2 }}>Date Added</div>
+                      <div style={{ fontSize: 14, color: '#f87171', fontWeight: 600 }}>{kevDateAdded}</div>
+                    </div>
+                    {kevDueDate && (
+                      <div>
+                        <div style={{ fontSize: 10, color: 'rgba(224,224,232,0.4)', textTransform: 'uppercase', marginBottom: 2 }}>Remediation Due Date</div>
+                        <div style={{ fontSize: 14, color: '#fbbf24', fontWeight: 600 }}>{kevDueDate}</div>
+                      </div>
+                    )}
+                    {kevRansomwareUse && (
+                      <div>
+                        <div style={{ fontSize: 10, color: 'rgba(224,224,232,0.4)', textTransform: 'uppercase', marginBottom: 2 }}>Ransomware Campaign Use</div>
+                        <div style={{ fontSize: 14, color: kevRansomwareUse === 'Known' ? '#ef4444' : '#22c55e', fontWeight: 600 }}>{kevRansomwareUse}</div>
+                      </div>
+                    )}
+                  </div>
+                  {kevRequiredAction && (
+                    <div style={{ marginTop: 10 }}>
+                      <div style={{ fontSize: 10, color: 'rgba(224,224,232,0.4)', textTransform: 'uppercase', marginBottom: 4 }}>Required Action</div>
+                      <div style={{ fontSize: 13, color: 'rgba(224, 224, 232, 0.85)', lineHeight: 1.5 }}>{kevRequiredAction}</div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -554,10 +638,10 @@ export default function CveDetailPage() {
             <div className="pending-enrichment-card">
               <div className="pending-card-top">
                 <Sparkles size={20} color="#f59e0b" />
-                <h3>Exploitation Threat Intelligence — Pending AI Enrichment</h3>
+                <h3>Exploitation Threat Intelligence — Pending OSINT Enrichment</h3>
               </div>
               <p className="pending-card-desc">
-                Real-time active exploitation tracking, CISA KEV presence, and weaponized exploit availability are derived by enriching NVD entries through the CVE Mapper engine.
+                Real-time active exploitation tracking (CISA KEV), EPSS score, and exploit availability are derived by enriching NVD entries through the CVE Mapper OSINT pipeline.
               </p>
               <div className="pending-command-bar">
                 <span>Run mapper to populate:</span>
@@ -621,10 +705,10 @@ export default function CveDetailPage() {
             <div className="pending-enrichment-card">
               <div className="pending-card-top">
                 <Target size={20} color="#ec4899" />
-                <h3>MITRE ATT&CK Mapping — Pending AI Analysis</h3>
+                <h3>MITRE ATT&CK Mapping — Pending OSINT Enrichment</h3>
               </div>
               <p className="pending-card-desc">
-                Adversary tactics and techniques (TTPs) with technical justifications are mapped when this CVE is processed by the CVE Mapper automation engine.
+                Adversary tactics and techniques (TTPs) are auto-mapped via the CWE→CAPEC→ATT&CK chain when this CVE is processed by the CVE Mapper OSINT pipeline.
               </p>
               <div className="pending-command-bar">
                 <span>Map this vulnerability to ATT&CK:</span>
@@ -663,10 +747,10 @@ export default function CveDetailPage() {
             <div className="pending-enrichment-card">
               <div className="pending-card-top">
                 <BookOpen size={20} color="#a5b4fc" />
-                <h3>Technical Walkthrough — Pending AI Analysis</h3>
+                <h3>Technical Walkthrough — Pending OSINT Enrichment</h3>
               </div>
               <p className="pending-card-desc">
-                Step-by-step technical vulnerability walkthroughs detail the exact sequence from precondition to payload delivery and impact. Walkthrough data is generated via the CVE Mapper engine.
+                Vulnerability details are aggregated from NVD, CVE.org, and OSV.dev when this CVE is processed by the CVE Mapper OSINT pipeline.
               </p>
               <div className="pending-command-bar">
                 <span>Generate technical walkthrough:</span>

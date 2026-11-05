@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS technologies (
 CREATE INDEX IF NOT EXISTS idx_tech_scan_id ON technologies (scan_id);
 CREATE INDEX IF NOT EXISTS idx_tech_name    ON technologies (name);
 
--- 6. CVE Details — enriched CVE data from NVD + OSINT sources
+-- 6. CVE Details — enriched CVE data from NVD
 CREATE TABLE IF NOT EXISTS cve_details (
     id                     SERIAL PRIMARY KEY,
     cve_id                 TEXT NOT NULL UNIQUE,
@@ -145,14 +145,13 @@ CREATE TABLE IF NOT EXISTS cve_details (
     availability_impact    TEXT,
     base_score             FLOAT,
     severity               TEXT,
-    epss_score             FLOAT,
-    epss_percentile        FLOAT,
-    kev_listed             BOOLEAN DEFAULT FALSE,
-    exploit_available      BOOLEAN DEFAULT FALSE,
     published_date         TEXT,
     last_modified_date     TEXT,
     reference_urls         JSONB DEFAULT '[]'::jsonb,
     nvd_raw                JSONB,
+    epss_score             FLOAT,
+    epss_percentile        FLOAT,
+    kev_listed             BOOLEAN DEFAULT FALSE,
     fetched_at             TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -174,7 +173,7 @@ CREATE INDEX IF NOT EXISTS idx_cve_ap_detail_id ON cve_affected_products (cve_de
 CREATE INDEX IF NOT EXISTS idx_cve_ap_vendor    ON cve_affected_products (vendor);
 CREATE INDEX IF NOT EXISTS idx_cve_ap_product   ON cve_affected_products (product);
 
--- 8. CVE Analysis — OSINT enrichment (EPSS, KEV, CWE, exploits, ATT&CK)
+-- 8. CVE Analysis — OSINT enrichment (EPSS, KEV, CVE.org, OSV, ATT&CK STIX)
 CREATE TABLE IF NOT EXISTS cve_analysis (
     id                        SERIAL PRIMARY KEY,
     cve_detail_id             INT NOT NULL UNIQUE REFERENCES cve_details(id) ON DELETE CASCADE,
@@ -190,7 +189,7 @@ CREATE TABLE IF NOT EXISTS cve_analysis (
 
 CREATE INDEX IF NOT EXISTS idx_cve_analysis_detail_id ON cve_analysis (cve_detail_id);
 
--- 9. CVE MITRE ATT&CK Mappings — from STIX data
+-- 9. CVE MITRE ATT&CK Mappings — from STIX CWE→CAPEC→ATT&CK chain
 CREATE TABLE IF NOT EXISTS cve_mitre_mappings (
     id               SERIAL PRIMARY KEY,
     cve_analysis_id  INT NOT NULL REFERENCES cve_analysis(id) ON DELETE CASCADE,
@@ -259,21 +258,13 @@ class DBManager:
         try:
             with self.conn.cursor() as cur:
                 cur.execute(SCHEMA_SQL)
-                # Migration: add new columns to existing cve_details tables
-                for col, defn in [
-                    ("epss_score", "FLOAT"),
-                    ("epss_percentile", "FLOAT"),
-                    ("kev_listed", "BOOLEAN DEFAULT FALSE"),
-                    ("exploit_available", "BOOLEAN DEFAULT FALSE"),
-                ]:
-                    cur.execute(f"""
-                        DO $$
-                        BEGIN
-                            ALTER TABLE cve_details ADD COLUMN {col} {defn};
-                        EXCEPTION WHEN duplicate_column THEN
-                            NULL;
-                        END $$;
-                    """)
+                # Migration: add OSINT columns to existing cve_details tables
+                cur.execute("""
+                    ALTER TABLE IF EXISTS cve_details
+                        ADD COLUMN IF NOT EXISTS epss_score FLOAT,
+                        ADD COLUMN IF NOT EXISTS epss_percentile FLOAT,
+                        ADD COLUMN IF NOT EXISTS kev_listed BOOLEAN DEFAULT FALSE;
+                """)
             self.conn.commit()
             print("[+] Database tables initialized successfully.")
         except Exception as e:
@@ -813,7 +804,7 @@ class DBManager:
             return cur.fetchone() is not None
 
     def check_cve_analysis_exists(self, cve_id: str) -> bool:
-        """Check if a CVE already has OSINT enrichment analysis stored."""
+        """Check if a CVE already has OSINT analysis stored."""
         with self.conn.cursor() as cur:
             cur.execute("""
                 SELECT ca.id FROM cve_analysis ca
@@ -844,14 +835,11 @@ class DBManager:
                         attack_complexity, privileges_required,
                         user_interaction, scope, confidentiality_impact,
                         integrity_impact, availability_impact,
-                        base_score, severity, epss_score, epss_percentile,
-                        kev_listed, exploit_available,
-                        published_date,
+                        base_score, severity, published_date,
                         last_modified_date, reference_urls, nvd_raw
                     ) VALUES (
                         %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                     )
                     ON CONFLICT (cve_id) DO UPDATE SET
                         description            = EXCLUDED.description,
@@ -869,10 +857,6 @@ class DBManager:
                         availability_impact    = EXCLUDED.availability_impact,
                         base_score             = EXCLUDED.base_score,
                         severity               = EXCLUDED.severity,
-                        epss_score             = COALESCE(EXCLUDED.epss_score, cve_details.epss_score),
-                        epss_percentile        = COALESCE(EXCLUDED.epss_percentile, cve_details.epss_percentile),
-                        kev_listed             = COALESCE(EXCLUDED.kev_listed, cve_details.kev_listed),
-                        exploit_available      = COALESCE(EXCLUDED.exploit_available, cve_details.exploit_available),
                         published_date         = EXCLUDED.published_date,
                         last_modified_date     = EXCLUDED.last_modified_date,
                         reference_urls         = EXCLUDED.reference_urls,
@@ -896,10 +880,6 @@ class DBManager:
                     nvd_parsed.get("availability_impact"),
                     nvd_parsed.get("base_score"),
                     nvd_parsed.get("severity"),
-                    nvd_parsed.get("epss_score"),
-                    nvd_parsed.get("epss_percentile"),
-                    nvd_parsed.get("kev_listed", False),
-                    nvd_parsed.get("exploit_available", False),
                     nvd_parsed.get("published_date"),
                     nvd_parsed.get("last_modified_date"),
                     Json(nvd_parsed.get("reference_urls", [])),
@@ -939,7 +919,8 @@ class DBManager:
         """
         Save OSINT enrichment analysis for a CVE. Returns the cve_analysis_id.
 
-        chatgpt_parsed is the merged OSINT dict containing:
+        chatgpt_parsed is the analysis dict (historically from ChatGPT,
+        now from OSINT sources) containing:
             title, exploitation, mitigations, detection_recommendations,
             vulnerability_walkthrough, mitre_attack_mapping, references
         """
@@ -1019,7 +1000,7 @@ class DBManager:
             raise
 
     def get_cve_detail(self, cve_id: str) -> dict:
-        """Get full CVE details including affected products."""
+        """Get full CVE details including affected products and OSINT fields."""
         with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
                 "SELECT * FROM cve_details WHERE cve_id = %s", (cve_id,)
@@ -1037,7 +1018,7 @@ class DBManager:
             return detail
 
     def get_cve_full(self, cve_id: str) -> dict:
-        """Get CVE details + OSINT enrichment analysis + MITRE mappings."""
+        """Get CVE details + OSINT analysis + MITRE mappings."""
         detail = self.get_cve_detail(cve_id)
         if not detail:
             return None
@@ -1058,6 +1039,31 @@ class DBManager:
                 detail["analysis"] = analysis
 
         return detail
+
+    def update_cve_osint_fields(self, cve_id: str, *,
+                                epss_score: float = None,
+                                epss_percentile: float = None,
+                                kev_listed: bool = False):
+        """
+        Update first-class OSINT fields on the cve_details row.
+
+        These columns enable direct SQL queries like
+        ``SELECT * FROM cve_details WHERE kev_listed = TRUE ORDER BY epss_score DESC``.
+        """
+        try:
+            with self.conn.cursor() as cur:
+                cur.execute("""
+                    UPDATE cve_details
+                       SET epss_score      = COALESCE(%s, epss_score),
+                           epss_percentile = COALESCE(%s, epss_percentile),
+                           kev_listed      = %s
+                     WHERE cve_id = %s
+                """, (epss_score, epss_percentile, kev_listed, cve_id))
+            self.conn.commit()
+        except Exception as e:
+            self.conn.rollback()
+            print(f"[-] Error updating OSINT fields for {cve_id}: {e}")
+            raise
 
 
 # ═════════════════════════════════════════════════════════════════════════════
