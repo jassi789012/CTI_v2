@@ -20,9 +20,10 @@ from dotenv import load_dotenv
 from langgraph.graph import END, StateGraph
 from langgraph.checkpoint.postgres import PostgresSaver
 from langchain_core.runnables import RunnableConfig
+from urllib.parse import quote_plus
 
 # ─── Setup paths ─────────────────────────────────────────────────────────────
-BACKEND_DIR = Path(r"c:\Users\jassi\OneDrive\Documents\CTI_V2\Backend")
+BACKEND_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BACKEND_DIR / "def_Shodan"))
 sys.path.insert(0, str(BACKEND_DIR / "def_nmap"))
 sys.path.insert(0, str(BACKEND_DIR / "query_gen"))
@@ -42,8 +43,8 @@ env_path = BACKEND_DIR.parent / ".env"
 load_dotenv(env_path)
 
 PG_CONN_STRING = (
-    f"postgresql://{os.getenv('PG_USER', 'postgres')}:"
-    f"{os.getenv('PG_PASSWORD', '')}@"
+    f"postgresql://{quote_plus(os.getenv('PG_USER', 'postgres'))}:"
+    f"{quote_plus(os.getenv('PG_PASSWORD', ''))}@"
     f"{os.getenv('PG_HOST', 'localhost')}:"
     f"{os.getenv('PG_PORT', '5432')}/"
     f"{os.getenv('PG_DATABASE', 'cti_db')}"

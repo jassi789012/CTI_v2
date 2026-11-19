@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Plus, MessageSquare, Send, Activity, ShieldAlert, CheckCircle2, ChevronRight, TerminalSquare, Trash2, Square, Clock, Pause, Play, X, AlertTriangle, Search, Database } from 'lucide-react'
+import { Plus, MessageSquare, Send, Activity, ShieldAlert, CheckCircle2, ChevronRight, TerminalSquare, Trash2, Square, Clock, Pause, Play, X, AlertTriangle, Search, Database, WifiOff, Wifi } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -71,6 +71,11 @@ export default function App() {
   // Conflict alert dialog state
   const [engineConflictAlert, setEngineConflictAlert] = useState(null)
 
+  // ─── Internet Connectivity State ────────────────────────────────────────
+  const [isOnline, setIsOnline] = useState(true)
+  const [connectivityToast, setConnectivityToast] = useState(null) // {message, type}
+  const prevOnlineRef = useRef(true)
+
   // Helper: check if any engine is currently running in this chat
   const getRunningEngine = () => {
     if (activeEngine && (activeEngine.status === 'running' || activeEngine.status === 'pausing')) {
@@ -126,6 +131,77 @@ export default function App() {
       }
     }
   }, [])
+
+  // ─── Internet Connectivity Polling ──────────────────────────────────────
+  useEffect(() => {
+    let active = true
+    const poll = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/connectivity`)
+        if (!res.ok) return
+        const data = await res.json()
+
+        if (!active) return
+
+        const wasOnline = prevOnlineRef.current
+        setIsOnline(data.online)
+        prevOnlineRef.current = data.online
+
+        // Transition: online → offline
+        if (wasOnline && !data.online) {
+          const count = data.auto_paused_engines?.length || 0
+          if (count > 0) {
+            setConnectivityToast({
+              message: `Internet disconnected — ${count} engine${count !== 1 ? 's' : ''} paused`,
+              type: 'disconnect'
+            })
+          }
+          // Update engine statuses in the engines list
+          if (data.auto_paused_engines?.length) {
+            setEnginesList(prev => prev.map(e => {
+              if (data.auto_paused_engines.includes(e.engine_thread_id || e.engine_id)) {
+                return { ...e, status: 'auto_paused' }
+              }
+              return e
+            }))
+          }
+        }
+
+        // Transition: offline → online
+        if (!wasOnline && data.online) {
+          const count = data.just_resumed?.length || 0
+          setConnectivityToast({
+            message: count > 0
+              ? `Internet reconnected — ${count} engine${count !== 1 ? 's' : ''} resumed`
+              : 'Internet reconnected',
+            type: 'reconnect'
+          })
+          // Update engine statuses back to running
+          if (data.just_resumed?.length) {
+            setEnginesList(prev => prev.map(e => {
+              if (data.just_resumed.includes(e.engine_thread_id || e.engine_id)) {
+                return { ...e, status: 'running' }
+              }
+              return e
+            }))
+          }
+        }
+      } catch {
+        // Backend itself unreachable — different from internet disconnect
+      }
+    }
+
+    const interval = setInterval(poll, 5000)
+    poll() // initial check
+    return () => { active = false; clearInterval(interval) }
+  }, [])
+
+  // Auto-dismiss connectivity toast after 5 seconds
+  useEffect(() => {
+    if (!connectivityToast) return
+    const timer = setTimeout(() => setConnectivityToast(null), 5000)
+    return () => clearTimeout(timer)
+  }, [connectivityToast])
 
   const fetchSessions = async () => {
     try {
@@ -1035,6 +1111,25 @@ export default function App() {
 
   return (
     <div className="app-container">
+      {/* ── Internet Connectivity Banner ─────────────────────────────── */}
+      {!isOnline && (
+        <div className="connectivity-banner offline">
+          <WifiOff size={16} />
+          <span>Internet disconnected — all running engines have been paused</span>
+        </div>
+      )}
+
+      {/* ── Connectivity Toast ───────────────────────────────────────── */}
+      {connectivityToast && (
+        <div className={`connectivity-toast ${connectivityToast.type}`}>
+          {connectivityToast.type === 'reconnect' ? <Wifi size={16} /> : <WifiOff size={16} />}
+          <span>{connectivityToast.message}</span>
+          <button onClick={() => setConnectivityToast(null)} className="toast-dismiss">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* Sidebar */}
       <aside className="sidebar">
         <div className="sidebar-header">
@@ -1508,21 +1603,23 @@ function EnginesSidebar({
               
               const isRunning = currentStatus === 'running'
               const isPausing = currentStatus === 'pausing'
-              const isPaused = currentStatus === 'paused'
+              const isPaused = currentStatus === 'paused' || currentStatus === 'auto_paused'
+              const isAutoPaused = currentStatus === 'auto_paused'
               const isDone = currentStatus === 'done'
               const isError = currentStatus === 'error'
 
               return (
-                <div key={engineId || idx} className={`engine-ticket ${currentStatus}`}>
+                <div key={engineId || idx} className={`engine-ticket ${isPaused ? 'paused' : currentStatus}`}>
                   <div className="engine-ticket-top">
                     <div className="engine-ticket-name">
                       <TerminalSquare size={14} />
                       <span>{displayName}</span>
                     </div>
-                    <div className={`engine-ticket-badge ${currentStatus}`}>
+                    <div className={`engine-ticket-badge ${isPaused ? 'paused' : currentStatus}`}>
                       {isRunning && <><Activity size={10} className="spin" /> Running</>}
                       {isPausing && <><Activity size={10} className="spin" /> Stopping...</>}
-                      {isPaused && <><Pause size={10} /> Paused</>}
+                      {isPaused && !isAutoPaused && <><Pause size={10} /> Paused</>}
+                      {isAutoPaused && <><WifiOff size={10} /> Paused (internet)</>}
                       {isDone && <><CheckCircle2 size={10} /> Done</>}
                       {isError && <><AlertTriangle size={10} /> Error</>}
                     </div>

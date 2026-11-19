@@ -120,12 +120,6 @@ export default function CveDetailPage() {
   const severityClass = getSeverityClass(baseScoreNum)
   const analysis = data.analysis || null
 
-  // Clean MITRE mappings
-  const rawMitre = analysis?.mitre_mappings || []
-  const validMitreMappings = rawMitre.filter(
-    m => (m.tactic_id || m.tactic_name || m.technique_id || m.technique_name)
-  )
-
   // Clean walkthrough
   const rawWalkthrough = analysis?.vulnerability_walkthrough || []
   const validWalkthrough = Array.isArray(rawWalkthrough)
@@ -180,7 +174,7 @@ export default function CveDetailPage() {
 
   // Combined references (NVD + OSINT)
   const nvdRefs = data.reference_urls || []
-  const osintRefs = analysis?.chatgpt_references || []
+  const osintRefs = analysis?.osint_references || []
   const allReferences = [...nvdRefs]
   osintRefs.forEach(cr => {
     if (cr && cr.url && !allReferences.some(r => (typeof r === 'string' ? r : r.url) === cr.url)) {
@@ -216,7 +210,7 @@ export default function CveDetailPage() {
           }}>
             <AlertCircle size={20} style={{ flexShrink: 0, marginTop: 2, color: '#f59e0b' }} />
             <div style={{ lineHeight: 1.6 }}>
-              <strong>Discovered via Active Network Scanning:</strong> This vulnerability was identified by security scanners on your network. It has not yet been processed by the automated NIST NVD & AI CVE Mapper engine. Run the CVE Mapper command below to fetch full CVSS metrics, MITRE ATT&CK mapping, and the technical walkthrough.
+              <strong>Discovered via Active Network Scanning:</strong> This vulnerability was identified by security scanners on your network. It has not yet been processed by the automated NIST NVD & OSINT CVE Mapper engine. Run the CVE Mapper command below to fetch full CVSS metrics, exploitation data, and the technical walkthrough.
             </div>
           </div>
         )}
@@ -651,72 +645,6 @@ export default function CveDetailPage() {
           )}
         </div>
 
-        {/* MITRE ATT&CK Mappings Section */}
-        <div className="section-card">
-          <h2 className="section-title">
-            <Target size={18} color="#ec4899" />
-            MITRE ATT&CK Matrix Mapping {validMitreMappings.length > 0 && `(${validMitreMappings.length})`}
-          </h2>
-
-          {validMitreMappings.length > 0 ? (
-            <div className="mitre-cards-list">
-              {validMitreMappings.map((m, i) => (
-                <div key={i} className="mitre-card-item">
-                  <div className="mitre-card-header">
-                    <div className="mitre-tags-group">
-                      {/* Tactic Pill */}
-                      <span className="mitre-pill-tactic">
-                        {m.tactic_id && <span className="mitre-id-code">{m.tactic_id}</span>}
-                        <span>{m.tactic_name || 'Tactic'}</span>
-                      </span>
-
-                      {/* Technique Pill with MITRE Link */}
-                      {m.technique_id ? (
-                        <a
-                          href={`https://attack.mitre.org/techniques/${m.technique_id.replace(/\./g, '/')}/`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mitre-pill-technique"
-                          title="View technique on MITRE ATT&CK"
-                        >
-                          <span className="mitre-id-code">{m.technique_id}</span>
-                          <span>{m.technique_name || 'Technique'}</span>
-                          <ExternalLink size={12} />
-                        </a>
-                      ) : (
-                        <span className="mitre-pill-technique" style={{ textDecoration: 'none' }}>
-                          <span>{m.technique_name || 'Technique'}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Justification Box */}
-                  {m.justification && (
-                    <div className="mitre-justification-box">
-                      <span className="mitre-justification-label">Adversary TTP Justification</span>
-                      {m.justification}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="pending-enrichment-card">
-              <div className="pending-card-top">
-                <Target size={20} color="#ec4899" />
-                <h3>MITRE ATT&CK Mapping — Pending OSINT Enrichment</h3>
-              </div>
-              <p className="pending-card-desc">
-                Adversary tactics and techniques (TTPs) are auto-mapped via the CWE→CAPEC→ATT&CK chain when this CVE is processed by the CVE Mapper OSINT pipeline.
-              </p>
-              <div className="pending-command-bar">
-                <span>Map this vulnerability to ATT&CK:</span>
-                <code>python Backend/cve_maper/cve_mapper.py {data.cve_id}</code>
-              </div>
-            </div>
-          )}
-        </div>
 
         {/* Technical Vulnerability Walkthrough Section */}
         <div className="section-card">

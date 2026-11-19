@@ -37,15 +37,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
+from urllib.parse import quote_plus
 
 # ─── Paths ───────────────────────────────────────────────────────────────────
-BACKEND_DIR = Path(r"c:\Users\jassi\OneDrive\Documents\CTI_V2\Backend")
+BACKEND_DIR = Path(__file__).resolve().parent
 ENV_PATH = BACKEND_DIR.parent / ".env"
 load_dotenv(ENV_PATH)
 
 PG_CONN_STRING = (
-    f"postgresql://{os.getenv('PG_USER', 'postgres')}:"
-    f"{os.getenv('PG_PASSWORD', '')}@"
+    f"postgresql://{quote_plus(os.getenv('PG_USER', 'postgres'))}:"
+    f"{quote_plus(os.getenv('PG_PASSWORD', ''))}@"
     f"{os.getenv('PG_HOST', 'localhost')}:"
     f"{os.getenv('PG_PORT', '5432')}/"
     f"{os.getenv('PG_DATABASE', 'cti_db')}"
@@ -70,7 +71,7 @@ class EngineRecord:
         self.progress_queue = queue_module.Queue()
         self.cancel_event = threading.Event()
         self.thread: threading.Thread | None = None
-        self.status = "running"                  # running | paused | done | error
+        self.status = "running"                  # running | paused | auto_paused | done | error | stopped
         self.result: dict | None = None
         self.error: str | None = None
 
@@ -251,7 +252,7 @@ class EngineManager:
             clear_context()
             # Clean up the override only if not paused or stopped
             _progress_queues.pop(chat_tid, None)
-            if record.status not in ("paused", "stopped"):
+            if record.status not in ("paused", "auto_paused", "stopped"):
                 _cancel_events.pop(chat_tid, None)
                 _cancel_events_by_engine.pop(engine_tid, None)
 
@@ -449,6 +450,8 @@ class EngineManager:
                 
                 if in_memory and in_memory.status == "running":
                     tc["status"] = "running"
+                elif in_memory and in_memory.status == "auto_paused":
+                    tc["status"] = "auto_paused"
                 elif tc.get("status") == "running":
                     # DB says running, but it's not in memory -> server restart/crash
                     tc["status"] = "paused"

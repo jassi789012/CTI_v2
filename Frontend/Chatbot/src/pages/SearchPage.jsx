@@ -163,6 +163,14 @@ export default function SearchPage() {
       setResults(null)
       return
     }
+
+    // If the query is a single vuln:CVE-xxxx filter, redirect to CVE detail page
+    const vulnMatch = q.trim().match(/^vuln:(CVE-\d{4}-\d{4,})$/i)
+    if (vulnMatch) {
+      navigate(`/cve/${vulnMatch[1].toUpperCase()}`, { replace: true })
+      return
+    }
+
     setLoading(true)
     setError(null)
     try {
@@ -175,7 +183,7 @@ export default function SearchPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [navigate])
 
   useEffect(() => {
     if (query) {
@@ -214,6 +222,14 @@ export default function SearchPage() {
     if (e) e.preventDefault()
     const trimmed = inputValue.trim()
     if (!trimmed) return
+
+    // If the query is a single vuln:CVE-xxxx filter, navigate directly to the CVE detail page
+    const vulnMatch = trimmed.match(/^vuln:(CVE-\d{4}-\d{4,})$/i)
+    if (vulnMatch) {
+      navigate(`/cve/${vulnMatch[1].toUpperCase()}`)
+      return
+    }
+
     setPage(1)
     setQuery(trimmed)
     setSearchParams({ q: trimmed, page: '1' })

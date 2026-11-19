@@ -6,7 +6,7 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B-336791.svg)](https://www.postgresql.org/)
 [![Playwright](https://img.shields.io/badge/Playwright-1.63%2B-45ba4b.svg)](https://playwright.dev/)
 
-The **CTI_V2 Backend** is a high-performance Cyber Threat Intelligence platform built on FastAPI, LangGraph, and PostgreSQL. It delivers automated OSINT discovery, a 9-phase full-spectrum Nmap scanner, zero-cost AI threat modeling with account-rotated ChatGPT automation, NIST NVD API v2 enrichment, and a ReAct security analyst agent with Human-in-the-Loop (HITL) authorization gates.
+The **CTI_V2 Backend** is a high-performance Cyber Threat Intelligence platform built on FastAPI, LangGraph, and PostgreSQL. It delivers automated OSINT discovery, a 9-phase full-spectrum Nmap scanner, multi-source OSINT CVE enrichment (NVD, CVE.org, CISA KEV, FIRST EPSS, OSV.dev, Exploit-DB), and a ReAct security analyst agent with Human-in-the-Loop (HITL) authorization gates.
 
 ---
 
@@ -29,12 +29,12 @@ The **CTI_V2 Backend** is a high-performance Cyber Threat Intelligence platform 
   - [Checkpointing & Resumption](#checkpointing--resumption)
   - [Advanced NSE Analyzers & Posture Assessment](#advanced-nse-analyzers--posture-assessment)
 - [Shodan Scraping Module (`def_Shodan/`)](#shodan-scraping-module-def_shodan)
-- [Dual-Source CVE Enrichment & Multi-Account Rotator (`cve_maper/`)](#dual-source-cve-enrichment--multi-account-rotator-cve_maper)
+- [Multi-Source CVE Enrichment (`cve_maper/`)](#multi-source-cve-enrichment-cve_maper)
   - [NIST NVD API Client](#nist-nvd-api-client)
-  - [ChatGPT Browser Automation & Account Rotator](#chatgpt-browser-automation--account-rotator)
+  - [Parallel OSINT Enrichment Pipeline](#parallel-osint-enrichment-pipeline)
 - [Engine Lifecycle Coordinator (`engine_manager.py`)](#engine-lifecycle-coordinator-engine_managerpy)
 - [Database Schema & Persistence (`db_manager.py`)](#database-schema--persistence-db_managerpy)
-  - [Reconnaissance Schema (10 Tables)](#reconnaissance-schema-10-tables)
+  - [Reconnaissance Schema (9 Tables)](#reconnaissance-schema-9-tables)
   - [Chat & Agent Persistence (3 Tables)](#chat--agent-persistence-3-tables)
 - [Configuration & Environment Variables](#configuration--environment-variables)
 - [Local Development & CLI Execution](#local-development--cli-execution)
@@ -80,7 +80,7 @@ The **CTI_V2 Backend** is a high-performance Cyber Threat Intelligence platform 
 │  • def_Shodan: Playwright Chromium scraper, session cookies, host diff engine       │
 │  • def_nmap: 9-Phase full-spectrum scanner (TCP, UDP, OS, Vuln, NSE, ACK, SCTP)     │
 │  • cve_extractor: Service banner normalization and CVE regex extraction             │
-│  • cve_mapper: NIST NVD API v2 + Playwright Headless ChatGPT account rotator        │
+│  • cve_mapper: NIST NVD API v2 + Multi-Source OSINT Enrichment (7 sources)          │
 └──────────────────────────────────────────┬──────────────────────────────────────────┘
                                            │
                                            ▼
@@ -127,7 +127,7 @@ Located in [`Backend/api_server.py`](file:///c:/Users/jassi/OneDrive/Documents/C
 | `GET` | `/api/search/filters` | Returns all 43 supported Shodan search filters grouped by category | None |
 | `GET` | `/api/search` | Queries local database using Shodan filter syntax with pagination | `q` (string), `page` (int), `page_size` (int) |
 | `GET` | `/api/search/ip/{ip_address}` | Retrieves full host profile, Nmap active data, Shodan passive data, ACK firewall posture, and CVEs | Path: `ip_address` |
-| `GET` | `/api/search/cve/{cve_id}` | Retrieves full NVD metrics, CPEs, ChatGPT ATT&CK analysis, and **affected local scanned assets** | Path: `cve_id` |
+| `GET` | `/api/search/cve/{cve_id}` | Retrieves full NVD metrics, CPEs, OSINT analysis, EPSS scores, KEV status, and **affected local scanned assets** | Path: `cve_id` |
 
 ### Platform Health & Statistics (2)
 
@@ -173,7 +173,7 @@ Executes an end-to-end reconnaissance lifecycle starting from a natural language
 2. **`get_ip`**: Launches Playwright Chromium with cached cookies (`shodan_cookies.json`) and extracts up to `max_ips` (default 5) target IP addresses.
 3. **`process_all_ips`**: Concurrently initiates Shodan host extraction (`def_Shodan/get_ip_info.py`) and the 9-phase Nmap scanner (`def_nmap/nmap_scanner.py`) across all discovered IPs.
 4. **`extract_cves`**: Normalizes all discovered service banners, raw outputs, and NSE script results with regular expressions to identify mentioned CVE IDs.
-5. **`cve_mapper`**: Enriches all extracted CVEs via the NIST NVD API v2 and the headless ChatGPT browser session.
+5. **`cve_mapper`**: Enriches all extracted CVEs via the NIST NVD API v2 and 5 parallel OSINT sources (CVE.org, CISA KEV, FIRST EPSS, OSV.dev, Exploit-DB).
 6. **`summary`**: Aggregates all discovered hosts, ports, and vulnerabilities into an executive analytical briefing.
 
 ### 2. Direct IP Scanner Engine (`Engine_ip_input.py`)
@@ -186,7 +186,7 @@ Bypasses Shodan query generation when an analyst provides specific IP addresses:
 
 - Deduplicates IPv4 addresses.
 - Executes parallel Shodan passive scraping and 9-phase Nmap active scanning.
-- Extracts and enriches vulnerabilities via NVD and ChatGPT.
+- Extracts and enriches vulnerabilities via NVD and multi-source OSINT.
 
 ### 3. CVE Research Engine (`Engine_cve_input.py`)
 
@@ -198,7 +198,7 @@ Dedicated vulnerability intelligence pipeline for analyzing specific CVE identif
 
 - Accepts a list of CVE IDs (e.g., `CVE-2024-21626`).
 - Queries NIST NVD for CVSS scores, CWE classification, and CPE configurations.
-- Prompts ChatGPT to build step-by-step root cause walkthroughs, MITRE ATT&CK tactical mappings, and defensive recommendations.
+- Enriches with CISA KEV exploitation status, FIRST EPSS probability scores, CVE.org data, OSV.dev package info, and exploit references.
 
 ---
 
@@ -279,7 +279,7 @@ Located in [`Backend/def_Shodan/`](file:///c:/Users/jassi/OneDrive/Documents/CTI
 
 ---
 
-## Dual-Source CVE Enrichment & Multi-Account Rotator (`cve_maper/`)
+## Multi-Source CVE Enrichment (`cve_maper/`)
 
 Located in [`Backend/cve_maper/`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/cve_maper/):
 
@@ -288,23 +288,18 @@ Located in [`Backend/cve_maper/`](file:///c:/Users/jassi/OneDrive/Documents/CTI_
 - Normalizes CVSS base scores and vectors (CVSS v3.1, v3.0, and v2.0).
 - Extracts CWE taxonomies, official references, and Common Platform Enumeration (CPE) configurations.
 
-### ChatGPT Browser Automation & Account Rotator
-To perform in-depth threat intelligence without enterprise LLM costs, CTI_V2 automates free ChatGPT sessions using Playwright persistent browser contexts:
-- **Account Profiles**: Stored in `Backend/cve_maper/.accounts/`.
-- **Account Rotator CLI (`add_chatgpt_account.py`)**:
-  ```bash
-  cd Backend/cve_maper
-  python add_chatgpt_account.py
-  ```
-  Prompts the user to log in manually via an interactive browser window once. The session cookies and storage state are saved to disk.
-- **Automatic Session Switching**:
-  When ChatGPT returns an hourly message limit warning, the system automatically rotates to the next available browser profile in `.accounts/`.
-- **Structured JSON Extraction**:
-  Enforces a strict JSON response schema containing:
-  - Technical vulnerability root-cause walkthrough.
-  - Active in-the-wild exploitation status (CISA KEV, PoC availability).
-  - MITRE ATT&CK Matrix mapping: Tactical stages (TA0001–TA0043) and Techniques (T1190, T1059, etc.) with technical justification.
-  - Actionable mitigation checklists and threat-hunting detection queries.
+### Parallel OSINT Enrichment Pipeline
+After NVD data is fetched, each CVE is enriched in parallel using 6 additional OSINT sources via `ThreadPoolExecutor(max_workers=6)` with per-source thread-safe rate limiting:
+
+| Source | API/Method | Data Provided | Rate Limit |
+|---|---|---|---|
+| **CVE.org** | `GET https://cveawg.mitre.org/api/cve/{cveId}` | CNA-provided descriptions, affected products, timeline | 60 req/min |
+| **CISA KEV** | Cached JSON catalog (24h TTL) | Known Exploited Vulnerabilities: date added, due date, ransomware use, required action | N/A (cached) |
+| **FIRST EPSS** | `GET https://api.first.org/data/v1/epss?cve=...` | Exploit Prediction Scoring System: probability score and percentile | 60 req/min |
+| **OSV.dev** | `GET https://api.osv.dev/v1/vulns/{cveId}` | Open-source package advisories, affected versions, fix commits | 60 req/min |
+| **Exploit-DB** | Reference URL extraction from NVD refs | Known public exploit references | N/A (no API) |
+
+- **Structured Analysis Output**: Produces the same JSON structure as the legacy enrichment pipeline for full backward compatibility with `cve_analysis` table columns.
 
 ---
 
@@ -326,7 +321,7 @@ Located in [`Backend/engine_manager.py`](file:///c:/Users/jassi/OneDrive/Documen
 
 CTI_V2 uses PostgreSQL (`cti_db`). Tables are initialized automatically on startup by [`db_manager.py`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/db_manager.py) and [`chat_persistence.py`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/chat_persistence.py).
 
-### Reconnaissance Schema (10 Tables)
+### Reconnaissance Schema (9 Tables)
 
 ```
 ┌──────────────────┐       ┌──────────────────┐       ┌────────────────────────┐
@@ -371,15 +366,14 @@ CTI_V2 uses PostgreSQL (`cti_db`). Tables are initialized automatically on start
 5. **`technologies`**: Detected web server components, frameworks, and programming languages.
 6. **`cve_details`**: Normalized NIST NVD intelligence (CVSS base scores, CWE IDs, descriptions, reference URLs).
 7. **`cve_affected_products`**: Common Platform Enumeration (CPE) software and hardware matrices.
-8. **`cve_analysis`**: ChatGPT threat analyses, including technical walkthroughs, mitigation checklists, and threat-hunting rules.
-9. **`cve_mitre_mappings`**: MITRE ATT&CK tactics (TA0001–TA0043) and techniques (T1190, T1059, etc.) linked to threat analyses.
-10. **`nmap_scan_checkpoints`**: Per-phase state checkpoints (`ip`, `engine_thread_id`, `last_phase`, `state_data`).
+8. **`cve_analysis`**: OSINT-derived threat analyses, including technical walkthroughs, EPSS/KEV data, mitigation checklists, and detection recommendations.
+9. **`nmap_scan_checkpoints`**: Per-phase state checkpoints (`ip`, `engine_thread_id`, `last_phase`, `state_data`).
 
 ### Chat & Agent Persistence (3 Tables)
 
-11. **`chat_messages`**: Conversation history (`thread_id`, `role`, `content`, `message_index`, `is_complete`).
-12. **`tool_calls`**: In-progress and completed engine executions (`thread_id`, `tool_call_id`, `tool_name`, `engine_thread_id`, `status`, `progress`, `result_summary`).
-13. **`checkpoints` / `checkpoint_blobs` / `checkpoint_writes`**: LangGraph internal state tables managed by `PostgresSaver`.
+10. **`chat_messages`**: Conversation history (`thread_id`, `role`, `content`, `message_index`, `is_complete`).
+11. **`tool_calls`**: In-progress and completed engine executions (`thread_id`, `tool_call_id`, `tool_name`, `engine_thread_id`, `status`, `progress`, `result_summary`).
+12. **`checkpoints` / `checkpoint_blobs` / `checkpoint_writes`**: LangGraph internal state tables managed by `PostgresSaver`.
 
 ---
 
@@ -439,8 +433,4 @@ python Backend/Engine_cve_input.py
 
 # Verify Database Connection & Tables:
 python Backend/db_manager.py
-
-# Register a new ChatGPT Account profile:
-cd Backend/cve_maper
-python add_chatgpt_account.py
 ```

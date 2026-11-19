@@ -35,6 +35,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread, Event
+from urllib.parse import quote_plus
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -43,7 +44,7 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 # ─── Paths ───────────────────────────────────────────────────────────────────
-BACKEND_DIR = Path(r"c:\Users\jassi\OneDrive\Documents\CTI_V2\Backend")
+BACKEND_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BACKEND_DIR))
 
 # ─── Load .env ───────────────────────────────────────────────────────────────
@@ -51,8 +52,8 @@ env_path = BACKEND_DIR.parent / ".env"
 load_dotenv(env_path)
 
 PG_CONN_STRING = (
-    f"postgresql://{os.getenv('PG_USER', 'postgres')}:"
-    f"{os.getenv('PG_PASSWORD', '')}@"
+    f"postgresql://{quote_plus(os.getenv('PG_USER', 'postgres'))}:"
+    f"{quote_plus(os.getenv('PG_PASSWORD', ''))}@"
     f"{os.getenv('PG_HOST', 'localhost')}:"
     f"{os.getenv('PG_PORT', '5432')}/"
     f"{os.getenv('PG_DATABASE', 'cti_db')}"
@@ -103,11 +104,25 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[API] ERROR - Chat tables failed: {e}")
     
+    # Start internet connectivity monitor
+    try:
+        from connectivity_monitor import get_monitor
+        _connectivity_monitor = get_monitor()
+        _connectivity_monitor.start()
+        print("[API] OK - Connectivity monitor started")
+    except Exception as e:
+        print(f"[API] WARNING - Connectivity monitor failed to start: {e}")
+
     yield
     
-    # Shutdown: cancel all active tasks
+    # Shutdown: cancel all active tasks + stop monitor
     for event in _active_tasks.values():
         event.set()
+    try:
+        from connectivity_monitor import get_monitor
+        get_monitor().stop()
+    except Exception:
+        pass
     print("[API] Shutting down...")
 
 
@@ -1739,7 +1754,7 @@ async def search_ip(ip_address: str):
 
 @app.get("/api/search/cve/{cve_id}")
 async def search_cve(cve_id: str):
-    """Search the local database for full CVE details + ChatGPT analysis + affected local hosts."""
+    """Search the local database for full CVE details + OSINT analysis + affected local hosts."""
     try:
         db = DBManager()
         cve_upper = cve_id.strip().upper()
@@ -1874,6 +1889,16 @@ async def health_check():
         "database": "connected" if db_ok else "disconnected",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@app.get("/api/connectivity")
+async def get_connectivity():
+    """Return internet connectivity status and auto-paused engine info."""
+    try:
+        from connectivity_monitor import get_monitor
+        return get_monitor().get_status()
+    except Exception:
+        return {"online": True, "auto_paused_engines": [], "just_resumed": []}
 
 
 # ═════════════════════════════════════════════════════════════════════════════

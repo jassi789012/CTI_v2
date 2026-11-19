@@ -13,7 +13,7 @@ Tools Available:
   Engine Tools:
     - scan_natural_language_query — Runs the full pipeline from a user query
     - scan_ip_list               — Scans a list of known IP addresses
-    - scan_cve_list              — Fetches NVD data + ChatGPT analysis for CVE IDs
+    - scan_cve_list              — Fetches NVD data + OSINT analysis for CVE IDs
 
 Architecture:
   - LLM:          Groq API  (openai/gpt-oss-120b)
@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Annotated
 
 from dotenv import load_dotenv
+from urllib.parse import quote_plus
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage, AIMessageChunk
 from langchain_core.tools import tool, InjectedToolCallId
 from langchain_groq import ChatGroq
@@ -60,7 +61,7 @@ from engine_manager import EngineManager
 _chat_thread_local = threading.local()
 
 # ─── Paths ───────────────────────────────────────────────────────────────────
-BACKEND_DIR = Path(r"c:\Users\jassi\OneDrive\Documents\CTI_V2\Backend")
+BACKEND_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BACKEND_DIR))
 sys.path.insert(0, str(BACKEND_DIR / "def_Shodan"))
 sys.path.insert(0, str(BACKEND_DIR / "def_nmap"))
@@ -72,8 +73,8 @@ env_path = BACKEND_DIR.parent / ".env"
 load_dotenv(env_path)
 
 PG_CONN_STRING = (
-    f"postgresql://{os.getenv('PG_USER', 'postgres')}:"
-    f"{os.getenv('PG_PASSWORD', '')}@"
+    f"postgresql://{quote_plus(os.getenv('PG_USER', 'postgres'))}:"
+    f"{quote_plus(os.getenv('PG_PASSWORD', ''))}@"
     f"{os.getenv('PG_HOST', 'localhost')}:"
     f"{os.getenv('PG_PORT', '5432')}/"
     f"{os.getenv('PG_DATABASE', 'cti_db')}"
@@ -90,11 +91,18 @@ def _set_pg_readonly(dbapi_connection, connection_record):
     cursor.execute("SET default_transaction_read_only = ON")
     cursor.close()
 
+# Ensure tables exist before SQLDatabase reflects the schema
+from db_manager import DBManager as _DBM
+_tmp_db = _DBM()
+_tmp_db.init_tables()
+_tmp_db.close()
+del _tmp_db, _DBM
+
 _sql_db = SQLDatabase(
     engine=_sql_engine,
     include_tables=[
         "hosts", "scans", "ports", "vulnerabilities", "technologies",
-        "cve_details", "cve_affected_products", "cve_analysis", "cve_mitre_mappings",
+        "cve_details", "cve_affected_products", "cve_analysis",
     ],
     sample_rows_in_table_info=0,   # No sample rows — prevents huge JSONB blobs from bloating context
     max_string_length=200,         # Truncate long column values in query results
@@ -129,7 +137,7 @@ in a formatted table — you only receive a brief summary (row count and column 
 - The database connection is **read-only** — INSERT, UPDATE, DELETE, DROP, etc. will be rejected.
 - Use `::inet` cast for IP comparisons: `WHERE ip = '1.2.3.4'::inet`
 - Join hosts → scans → ports → vulnerabilities for full IP data
-- Join cve_details → cve_analysis → cve_mitre_mappings for full CVE data
+- Join cve_details → cve_analysis for full CVE data
 - Use LIMIT to keep results manageable
 - **IMPORTANT: NEVER create a markdown table, list, or repeat the raw data in your response.**
   The user already sees the results in a formatted table rendered by the frontend.
@@ -140,19 +148,19 @@ in a formatted table — you only receive a brief summary (row count and column 
 #### scan_natural_language_query
 Use this when the user describes what they want to find in natural language.
 - Example: "Find Apache servers in India with known vulnerabilities"
-- Full pipeline: query → Shodan dorks → IP discovery → Nmap + Shodan scans → CVE extraction → NVD enrichment → ChatGPT analysis
+- Full pipeline: query → Shodan dorks → IP discovery → Nmap + Shodan scans → CVE extraction → NVD enrichment → OSINT analysis
 - Use ONLY when the user doesn't have specific IPs or CVEs and needs discovery.
 
 #### scan_ip_list
 Use this when the user provides specific IP addresses to scan.
 - Example: "Scan 1.2.3.4 and 5.6.7.8"
-- Runs Nmap (8-phase) + Shodan scraping → CVE extraction → NVD + ChatGPT enrichment
+- Runs Nmap (8-phase) + Shodan scraping → CVE extraction → NVD + OSINT enrichment
 - Note: The scanner automatically skips IPs that were scanned within the last 14 days.
 
 #### scan_cve_list
 Use this when the user provides specific CVE IDs to look up.
 - Example: "Give me details about CVE-2024-1234"
-- Fetches NVD data → ChatGPT MITRE ATT&CK mapping + vulnerability walkthrough
+- Fetches NVD data → OSINT MITRE ATT&CK mapping + vulnerability walkthrough
 
 ## CRITICAL: Database-First Query Routing
 
@@ -204,7 +212,7 @@ def scan_natural_language_query(
     description into Shodan search queries, discovers IPs, then runs 
     parallel Nmap (8-phase full-spectrum) and Shodan scans on every IP found.
     After scanning, it extracts all CVEs from the scan data, fetches NVD 
-    details, and enriches each CVE with ChatGPT MITRE ATT&CK analysis.
+    details, and enriches each CVE with multi-source OSINT analysis.
     
     Use this when the user describes what they want to find in plain English,
     for example: "Find vulnerable Apache servers in Germany" or 
@@ -295,7 +303,7 @@ def scan_ip_list(
       Phase 8: SCTP Init scan
     
     Additionally, Shodan data is scraped in parallel for each IP.
-    After scanning, CVEs are extracted and enriched via NVD + ChatGPT.
+    After scanning, CVEs are extracted and enriched via NVD + OSINT sources.
     
     Expected duration: 5-20 minutes per IP address.
     
@@ -362,7 +370,7 @@ def scan_cve_list(
     tool_call_id: Annotated[str, InjectedToolCallId],
     config: RunnableConfig,
 ) -> str:
-    """Fetch NVD data and run ChatGPT MITRE ATT&CK analysis for a list of CVE IDs.
+    """Fetch NVD data and run multi-source OSINT analysis for a list of CVE IDs.
     
     Use this when the user provides specific CVE identifiers they want researched.
     This skips all IP scanning — it goes directly to CVE data enrichment.
@@ -370,13 +378,14 @@ def scan_cve_list(
     For each CVE, the tool:
       1. Fetches full vulnerability data from the NIST NVD REST API
          (description, CVSS scores, attack vectors, affected products, etc.)
-      2. Sends the CVE to ChatGPT for enrichment:
-         - MITRE ATT&CK technique mapping
-         - Detailed vulnerability walkthrough
-         - Exploitation analysis
+      2. Queries multiple OSINT sources in parallel for enrichment:
+         - MITRE ATT&CK technique mapping (via CWE→CAPEC→ATT&CK STIX chain)
+         - CISA KEV status and FIRST EPSS scores
+         - Exploit-DB references and OSV.dev advisories
+         - CVE.org detailed vulnerability data
     
     NVD API rate: ~1,800 CVEs/hour with API key, ~553/hour without.
-    ChatGPT enrichment: ~1-2 minutes per CVE.
+    OSINT enrichment: ~5-15 seconds per CVE (parallel fetching).
     
     Args:
         cve_ids: List of CVE identifiers to research.
@@ -459,7 +468,7 @@ def query_database(
     Tips:
       - Use ::inet cast for IP comparisons: WHERE ip = '1.2.3.4'::inet
       - Join hosts → scans → ports → vulnerabilities for full IP data
-      - Join cve_details → cve_analysis → cve_mitre_mappings for full CVE data
+      - Join cve_details → cve_analysis for full CVE data
       - Use LIMIT to keep results manageable
 
     Args:
@@ -520,7 +529,7 @@ def query_database(
         return f"SQL Error: {str(e)}"
 
 # Build schema-only tools from the prebuilt SQLDatabaseToolkit
-_db_toolkit_llm = ChatGroq(model=GROQ_MODEL, temperature=0)
+_db_toolkit_llm = ChatGroq(model=GROQ_MODEL, temperature=0, request_timeout=30, max_retries=2)
 _db_toolkit = SQLDatabaseToolkit(db=_sql_db, llm=_db_toolkit_llm)
 # Keep only lightweight schema tools — query execution uses our custom tool above
 _db_schema_tools = [t for t in _db_toolkit.get_tools() if t.name in ('sql_db_list_tables', 'sql_db_schema')]
@@ -539,6 +548,8 @@ def build_agent(checkpointer=None):
     llm = ChatGroq(
         model=GROQ_MODEL,
         temperature=0,
+        request_timeout=30,
+        max_retries=2,
     )
 
     agent = create_react_agent(

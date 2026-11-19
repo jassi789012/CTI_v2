@@ -8,7 +8,7 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B-336791.svg)](https://www.postgresql.org/)
 [![Playwright](https://img.shields.io/badge/Playwright-1.63%2B-45ba4b.svg)](https://playwright.dev/)
 
-**CTI_V2** is a modular, AI-powered Cyber Threat Intelligence (CTI) and automated reconnaissance platform. It combines automated OSINT discovery, full-spectrum 9-phase port scanning, dual-source vulnerability enrichment, and an autonomous AI ReAct agent with Human-in-the-Loop verification—all managed through a responsive, cyberpunk-inspired web interface with live streaming progress, checkpointing, and pause/resume execution controls.
+**CTI_V2** is a modular, AI-powered Cyber Threat Intelligence (CTI) and automated reconnaissance platform. It combines automated OSINT discovery, full-spectrum 9-phase port scanning, multi-source vulnerability enrichment (NVD, CVE.org, EPSS, CISA KEV, OSV.dev, Exploit-DB), and an autonomous AI ReAct agent with Human-in-the-Loop verification—all managed through a responsive, cyberpunk-inspired web interface with live streaming progress, checkpointing, and pause/resume execution controls.
 
 ---
 
@@ -16,28 +16,28 @@
 
 - [Key Features](#key-features)
 - [System Architecture](#system-architecture)
-- [Core Engines & Pipelines](#core-engines--pipelines)
-- [AI Agent & Human-in-the-Loop](#ai-agent--human-in-the-loop)
-- [Deep Reconnaissance & Scanning](#deep-reconnaissance--scanning)
+- [Core Engines &amp; Pipelines](#core-engines--pipelines)
+- [AI Agent &amp; Human-in-the-Loop](#ai-agent--human-in-the-loop)
+- [Deep Reconnaissance &amp; Scanning](#deep-reconnaissance--scanning)
   - [9-Phase Nmap Engine](#9-phase-nmap-engine)
   - [Shodan Web Scraping Automation](#shodan-web-scraping-automation)
   - [Multi-Source CVE Mapping (NVD + OSINT)](#multi-source-cve-mapping-nvd--osint)
-- [Web Applications & UI](#web-applications--ui)
-  - [1. AI Threat Analyst Chat (`/` & `/chat`)](#1-ai-threat-analyst-chat---chat)
+- [Web Applications &amp; UI](#web-applications--ui)
+  - [1. AI Threat Analyst Chat (`/` &amp; `/chat`)](#1-ai-threat-analyst-chat---chat)
   - [2. Threat Search Engine (`/search`)](#2-threat-search-engine-search)
   - [3. Host Intelligence Page (`/ip/:ip`)](#3-host-intelligence-page-ipip)
   - [4. Vulnerability Intelligence Page (`/cve/:cveId`)](#4-vulnerability-intelligence-page-cvecveid)
   - [5. Cyberpunk 404 Error Page (`*`)](#5-cyberpunk-404-error-page-)
 - [API Reference](#api-reference)
-  - [Chat & AI Agent Endpoints (7)](#chat--ai-agent-endpoints-7)
-  - [Engine Lifecycle & Streaming Endpoints (4)](#engine-lifecycle--streaming-endpoints-4)
-  - [Threat Search & OSINT Intelligence Endpoints (4)](#threat-search--osint-intelligence-endpoints-4)
-  - [System & Health Endpoints (2)](#system--health-endpoints-2)
+  - [Chat &amp; AI Agent Endpoints (7)](#chat--ai-agent-endpoints-7)
+  - [Engine Lifecycle &amp; Streaming Endpoints (4)](#engine-lifecycle--streaming-endpoints-4)
+  - [Threat Search &amp; OSINT Intelligence Endpoints (4)](#threat-search--osint-intelligence-endpoints-4)
+  - [System &amp; Health Endpoints (2)](#system--health-endpoints-2)
 - [Database Architecture](#database-architecture)
 - [Prerequisites](#prerequisites)
-- [Installation & Setup](#installation--setup)
+- [Installation &amp; Setup](#installation--setup)
   - [1. Clone Repository](#1-clone-repository)
-  - [2. Environment & Python Dependencies](#2-environment--python-dependencies)
+  - [2. Environment &amp; Python Dependencies](#2-environment--python-dependencies)
   - [3. Playwright Browser Installation](#3-playwright-browser-installation)
   - [4. PostgreSQL Configuration](#4-postgresql-configuration)
   - [5. Environment Variables (`.env`)](#5-environment-variables-env)
@@ -46,8 +46,8 @@
   - [Starting the Frontend UI](#starting-the-frontend-ui)
   - [CLI Interactive Mode](#cli-interactive-mode)
 - [Project Directory Structure](#project-directory-structure)
-- [Ethics & Disclaimer](#ethics--disclaimer)
-- [License & Author](#license--author)
+- [Ethics &amp; Disclaimer](#ethics--disclaimer)
+- [License &amp; Author](#license--author)
 
 ---
 
@@ -60,11 +60,11 @@
 - **Three Specialized Recon Engines**:
   - **Natural Language Query Engine**: Converts conversational queries (e.g. *"Find vulnerable Apache servers in Germany"*) into Shodan search dorks, discovers IPs, runs deep scans, and maps CVEs.
   - **Direct IP Scanner Engine**: Performs 9-phase deep scans and Shodan reconnaissance directly on target IP lists.
-  - **CVE Research Engine**: Directly fetches NVD metrics and runs automated OSINT enrichment (EPSS, CISA KEV, CVE.org, OSV.dev, Exploit-DB, MITRE ATT&CK STIX mapping) on specific CVE IDs.
+  - **CVE Research Engine**: Directly fetches NVD metrics and runs automated OSINT enrichment (EPSS, CISA KEV, CVE.org, OSV.dev, Exploit-DB) on specific CVE IDs.
 - **14-Day Scan Staleness Check**: Scanners automatically skip IPs that were scanned within the last 14 days to avoid redundant work. The agent informs users when data is fresh.
 - **9-Phase Full-Spectrum Nmap Scanner**: Sequential multi-phase scanner with automated TCP, UDP, Service detection, OS fingerprinting, 64 NSE enumeration scripts, SSL ciphers, WHOIS/DNS/GeoIP, ACK firewall detection, IP protocols, and SCTP scans.
 - **Per-Phase Checkpointing & Resumption**: Every Nmap phase and LangGraph engine step writes state to PostgreSQL, allowing immediate pause and resume without losing prior progress.
-- **Multi-Source OSINT Enrichment**: Parallel CVE enrichment from 7 free public sources (NVD, CVE.org, FIRST EPSS, CISA KEV, OSV.dev, Exploit-DB, MITRE ATT&CK STIX) with per-source thread-safe rate limiters and 24-hour TTL cached catalogs.
+- **Multi-Source OSINT Enrichment**: Parallel CVE enrichment from 6 free public sources (NVD, CVE.org, FIRST EPSS, CISA KEV, OSV.dev, Exploit-DB) with per-source thread-safe rate limiters and 24-hour TTL cached catalogs.
 - **Live SSE Streaming**: FastAPI server streams agent reasoning tokens and engine step-by-step execution metrics over Server-Sent Events (SSE).
 - **Modern Chatbot UI with Tool Indicators**: Built with React 19, Vite, and Lucide icons — featuring collapsible tool execution indicators (like modern AI chatbots), formatted query result tables, real-time node progress trackers, pause/resume/stop controls, and GFM markdown rendering.
 
@@ -78,7 +78,7 @@
 │  ┌─────────────────────────┐  ┌──────────────────────────┐  ┌───────────────────┐  ┌────────────────┐  │
 │  │ AI Chatbot (/ & /chat)  │  │ Threat Search (/search)  │  │ Host Intel (/ip)  │  │ Vuln Intel     │  │
 │  │ Tool Use Indicators     │  │ 43-Filter Shodan Dorks   │  │ Nmap+Shodan Tabs  │  │ Local Assets & │  │
-│  │ HITL Cards / DB Tables  │  │ Dynamic Aggregations     │  │ ACK Firewall/SSL  │  │ ATT&CK Mapping │  │
+│  │ HITL Cards / DB Tables  │  │ Dynamic Aggregations     │  │ ACK Firewall/SSL  │  │ EPSS/KEV/CVSS  │  │
 │  └─────────────────────────┘  └──────────────────────────┘  └───────────────────┘  └────────────────┘  │
 └───────────────────────────────────────────────────┬────────────────────────────────────────────────────┘
                                                     │ HTTP REST / SSE Event Streams
@@ -105,7 +105,7 @@
 │  ┌───────────────────────────────────┐ ┌────────────────────────────────┐ ┌───────────────────────────┐  │
 │  │     Engine_query_input.py         │ │      Engine_ip_input.py        │ │    Engine_cve_input.py    │  │
 │  │ Natural Language Target Discovery │ │ Direct IP Reconnaissance       │ │ Pure Vulnerability        │  │
-│  │ Shodan Dorking -> Active Scans    │ │ Shodan Passive + 9-Phase Nmap  │ │ Research & ATT&CK Mapping │  │
+│  │ Shodan Dorking -> Active Scans    │ │ Shodan Passive + 9-Phase Nmap  │ │ Research & Enrichment    │  │
 │  └─────────────────┬─────────────────┘ └───────────────┬────────────────┘ └─────────────┬─────────────┘  │
 └────────────────────┼───────────────────────────────────┼────────────────────────────────┼────────────────┘
                      ▼                                   ▼                                ▼
@@ -115,15 +115,15 @@
 │  • def_Shodan: Playwright Chromium authenticated scraper, cookie session pool, and diffing engine      │
 │  • def_nmap: 9-Phase full-spectrum Nmap engine with per-phase state checkpointing & ACK firewall audit │
 │  • cve_extractor: Regex and banner normalization for multi-port CVE extraction                        │
-│  • cve_mapper: Multi-source OSINT enrichment via NVD + CVE.org + EPSS + CISA KEV + OSV + ATT&CK STIX  │
+│  • cve_mapper: Multi-source OSINT enrichment via NVD + CVE.org + EPSS + CISA KEV + OSV + Exploit-DB    │
 └───────────────────────────────────────────────────┬────────────────────────────────────────────────────┘
                                                     │
                                                     ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                       POSTGRESQL DATABASE (cti_db)                                     │
 │  • CTI Intelligence: hosts, scans, ports, vulnerabilities, technologies, cve_details,                 │
-│    cve_affected_products (CPEs), cve_analysis, cve_mitre_mappings                                     │
-│  • AI & ATT&CK: cve_analysis (walkthroughs, mitigations, detection), cve_mitre_mappings (tactics, tech)│
+│    cve_affected_products (CPEs), cve_analysis                                                         │
+│  • OSINT Analysis: cve_analysis (walkthroughs, mitigations, detection, EPSS/KEV data)                 │
 │  • Checkpoints: nmap_scan_checkpoints, checkpoints, checkpoint_blobs, checkpoint_writes                │
 │  • Chat & Session State: chat_messages, tool_calls                                                     │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -134,25 +134,31 @@
 ## Core Engines & Pipelines
 
 ### 1. Natural Language Query Engine (`Engine_query_input.py`)
+
 Executes the full reconnaissance lifecycle starting from an analytical query:
+
 1. **Query Generation (`query_gen`)**: Groq LLM parses the user prompt into valid Shodan search dorks (e.g., `product:Apache country:IN`).
 2. **IP Discovery (`get_ip`)**: Playwright navigates Shodan search results to extract target IP addresses.
 3. **Parallel Scanning (`process_all_ips`)**: Concurrently launches Shodan host page data fetching and the 9-phase Nmap scanner.
 4. **CVE Extraction (`extract_cves`)**: Aggregates service banners and outputs to identify mentioned CVE IDs.
-5. **Vulnerability Enrichment (`cve_mapper`)**: Fetches NVD CVSS scores and enriches each CVE in parallel with EPSS scores, CISA KEV status, CVE.org data, OSV.dev package info, exploit references, and MITRE ATT&CK mappings via CWE→CAPEC→ATT&CK STIX chain.
+5. **Vulnerability Enrichment (`cve_mapper`)**: Fetches NVD CVSS scores and enriches each CVE in parallel with EPSS scores, CISA KEV status, CVE.org data, OSV.dev package info, and exploit references.
 6. **Summary Generation (`summary`)**: Compiles intelligence into structured database records and returns a concise executive summary.
 
 ### 2. Direct IP Scanner Engine (`Engine_ip_input.py`)
+
 Bypasses query generation when the analyst already has target IP addresses:
+
 - Deduplicates and normalizes target IPv4 addresses.
 - Executes parallel Shodan host extraction and the 9-phase Nmap scanner.
 - Performs CVE extraction, NVD querying, and OSINT threat enrichment.
 
 ### 3. CVE Research Engine (`Engine_cve_input.py`)
+
 Used for targeted vulnerability research:
+
 - Accepts a list of CVE IDs (e.g., `CVE-2024-21626`, `CVE-2023-38606`).
 - Queries the NIST NVD API for CVSS base scores, CWE categorization, and CPE affected products.
-- Enriches CVEs from multiple OSINT sources (EPSS, KEV, CVE.org, OSV.dev, Exploit-DB, ATT&CK STIX) with parallel fetching and per-source rate limiting.
+- Enriches CVEs from multiple OSINT sources (EPSS, KEV, CVE.org, OSV.dev, Exploit-DB) with parallel fetching and per-source rate limiting.
 
 ---
 
@@ -173,30 +179,35 @@ The agent is implemented using **LangGraph ReAct** architecture in [`Backend/mai
 ## Deep Reconnaissance & Scanning
 
 ### 9-Phase Nmap Engine
+
 Located in [`Backend/def_nmap/nmap_scanner.py`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/def_nmap/nmap_scanner.py):
 
-| Phase | Name | Arguments / Description |
-|---|---|---|
-| **1** | Fast TCP Discovery | `-sS -T4 -p 1-65535 --open --reason` (all 65535 ports) |
-| **2** | Service & OS Detection | `-sV --version-intensity 5 -sC -O -T4 --traceroute` on open ports |
-| **3** | UDP Scan | `-sU -sV -T4 --top-ports 500 --version-intensity 0 --open` |
-| **4** | Vulnerability Scripts | `-sV -T4 --script vuln,vulners` on discovered ports |
-| **5** | NSE Enumeration | 64 targeted NSE scripts (SSL ciphers, heartbleed, HTTP headers, WAF, robots, SMB, SSH) |
-| **6** | GeoIP & WHOIS | `-sn --script ip-geolocation-geoplugin,whois-ip,dns-brute,fcrdns` |
-| **7** | Firewall Detection | `-sA -T4` (TCP ACK scan to identify stateful firewalls & filtered ports) |
-| **8** | IP Protocol Scan | `-sO -T4` (discovers supported layer-4 protocols: ICMP, IGMP, TCP, UDP, GRE, ESP) |
-| **9** | SCTP Scan | `-sY -T4 --top-ports 100 --open` (identifies telecom & signaling interfaces) |
+| Phase       | Name                   | Arguments / Description                                                                |
+| ----------- | ---------------------- | -------------------------------------------------------------------------------------- |
+| **1** | Fast TCP Discovery     | `-sS -T4 -p 1-65535 --open --reason` (all 65535 ports)                               |
+| **2** | Service & OS Detection | `-sV --version-intensity 5 -sC -O -T4 --traceroute` on open ports                    |
+| **3** | UDP Scan               | `-sU -sV -T4 --top-ports 500 --version-intensity 0 --open`                           |
+| **4** | Vulnerability Scripts  | `-sV -T4 --script vuln,vulners` on discovered ports                                  |
+| **5** | NSE Enumeration        | 64 targeted NSE scripts (SSL ciphers, heartbleed, HTTP headers, WAF, robots, SMB, SSH) |
+| **6** | GeoIP & WHOIS          | `-sn --script ip-geolocation-geoplugin,whois-ip,dns-brute,fcrdns`                    |
+| **7** | Firewall Detection     | `-sA -T4` (TCP ACK scan to identify stateful firewalls & filtered ports)             |
+| **8** | IP Protocol Scan       | `-sO -T4` (discovers supported layer-4 protocols: ICMP, IGMP, TCP, UDP, GRE, ESP)    |
+| **9** | SCTP Scan              | `-sY -T4 --top-ports 100 --open` (identifies telecom & signaling interfaces)         |
 
 Every phase writes its progress to `nmap_scan_checkpoints`. If a scan is stopped or interrupted, resumption automatically skips already completed phases.
 
 ### Shodan Web Scraping Automation
+
 Located in [`Backend/def_Shodan/`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/def_Shodan/):
+
 - Uses Playwright Chromium automation to interact with Shodan web interfaces.
 - Stores authenticated sessions in `shodan_cookies.json` to eliminate repeated logins.
 - Detects database `last_seen` timestamps and performs lightweight diff checks to avoid redundant scraping.
 
 ### Multi-Source CVE Mapping (NVD + OSINT)
+
 Located in [`Backend/cve_maper/`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/cve_maper/):
+
 - **NIST NVD API**: Queries official CVSS metrics (v2/v3.1/v4), CWE taxonomies, severity vectors, and CPE configurations.
 - **OSINT Enrichment Pipeline** (all fetched in parallel per CVE with per-source rate limiters):
   - **CVE.org**: CNA descriptions, workarounds, and solutions from MITRE's CVE database.
@@ -204,7 +215,6 @@ Located in [`Backend/cve_maper/`](file:///c:/Users/jassi/OneDrive/Documents/CTI_
   - **CISA KEV**: Known Exploited Vulnerabilities catalog — active exploitation status, remediation deadlines, ransomware usage.
   - **OSV.dev**: Open-source affected packages with version ranges and ecosystems.
   - **Exploit-DB**: Exploit reference extraction from NVD reference URLs and known exploit domains.
-  - **MITRE ATT&CK STIX**: Automated technique mapping via CWE→CAPEC→ATT&CK chain using STIX bundle data.
 
 ---
 
@@ -213,14 +223,16 @@ Located in [`Backend/cve_maper/`](file:///c:/Users/jassi/OneDrive/Documents/CTI_
 The frontend is located in [`Frontend/Chatbot/`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Frontend/Chatbot/) (see [Frontend Documentation](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Frontend/Chatbot/README.md) for full design guide):
 
 ### 1. AI Threat Analyst Chat (`/` & `/chat`)
+
 - **Real-Time Token Streaming**: Agent thoughts and execution steps stream via Server-Sent Events (SSE) with GFM Markdown formatting.
 - **Tool Use Indicators**: Modern chatbot-style collapsible tool execution blocks showing which tools the agent is using (e.g., "Listed tables ✓", "Reading table schema ✓", "Queried database ✓") with running spinners and completion checkmarks.
 - **Query Results Table**: Database query results render as a styled, collapsible table card (`QueryResultsTable`) with SQL preview, sticky column headers, alternating row colors, and horizontal scroll — data is streamed directly from the backend, never passing through the LLM.
 - **Human-in-the-Loop Cards**: Interactive authorization cards when the agent proposes active scans (`scan_natural_language_query`, `scan_ip_list`, `scan_cve_list`).
-- **Live Recon Engine Panel**: Visualizes pipeline stages (`Query Gen`, `IP Discovery`, `Parallel Scanning`, `CVE Extraction`, `NVD + AI Enrichment`, `Summary`) with per-phase Nmap status badges and pause/resume/stop buttons.
+- **Live Recon Engine Panel**: Visualizes pipeline stages (`Query Gen`, `IP Discovery`, `Parallel Scanning`, `CVE Extraction`, `NVD + OSINT Enrichment`, `Summary`) with per-phase Nmap status badges and pause/resume/stop buttons.
 - **Chat History Sidebar**: Persistent conversation switcher with thread creation, deletion, and local storage synchronization.
 
 ### 2. Threat Search Engine (`/search`)
+
 - **43-Filter Shodan Search Engine**: Full query parser matching Shodan filter syntax across local PostgreSQL data:
   - **General & Network**: `ip`, `net`, `port`, `asn`, `org`, `isp`, `hostname`, `has_ipv6`, `all`
   - **Geographic**: `country`, `city`, `state`, `region`
@@ -234,6 +246,7 @@ The frontend is located in [`Frontend/Chatbot/`](file:///c:/Users/jassi/OneDrive
 - **Host Intelligence Cards**: Clean result cards displaying IP address, geographic location, ASN/ISP, open port chips with service names, CVE count badges, and pagination.
 
 ### 3. Host Intelligence Page (`/ip/:ip`)
+
 - **Hero Host Header**: IP address with copy button, reverse PTR hostnames, source presence badges (`Shodan` / `Nmap`), scan count, total CVEs, physical coordinates (`lat/lon`, postal, region), organization, ASN, OS, and Shodan tags.
 - **Tabbed Inspection Framework** (`?tab=all|shodan|nmap|vulns|timeline`):
   - **Shodan Passive Recon**: Observation dates, `security.txt` responsible disclosure contact card, categorized web technology badges (frameworks, web servers), and banners.
@@ -250,19 +263,20 @@ The frontend is located in [`Frontend/Chatbot/`](file:///c:/Users/jassi/OneDrive
   - **Scan Timeline Tab**: Historical snapshots showing each scan date, source engine, and per-port observation timestamps.
 
 ### 4. Vulnerability Intelligence Page (`/cve/:cveId`)
+
 - **Comprehensive CVE Overview**: Executive title, CVSS v2/v3.1 base score, severity badge, attack vector metrics grid, and full CVSS vector string with copy button.
 - **Affected Local Assets & Scanned Hosts Card**:
   - Automatically correlates the vulnerability with your local scanned hosts in PostgreSQL.
   - Displays host IP (clickable link to `/ip/:ip`), vulnerable port/protocol, discovery source (`nmap` / `shodan`), and direct action button *"View Host Intelligence →"*.
   - Displays a clean green reassurance badge when no local assets are affected.
 - **Weakness Taxonomy (CWE)**: Official MITRE CWE identifier, title, and link.
-- **Threat & Exploit Telemetry**: CISA KEV exploitation status, public exploit/PoC availability, and Exploit-DB/GitHub references.
-- **Adversary MITRE ATT&CK Matrix**: Tactical mapping (TA0001–TA0043) and techniques (T1190, T1059, etc.) with technical justification.
-- **Technical Walkthrough & Mitigations**: Step-by-step vulnerability walkthrough, verified remediation checklist, and threat hunting Snort/Suricata rules.
+- **Threat & Exploit Telemetry**: CISA KEV exploitation status, EPSS exploit probability scores, public exploit/PoC availability, and Exploit-DB/GitHub references.
+- **Technical Walkthrough & Mitigations**: Step-by-step vulnerability walkthrough, verified remediation checklist, and detection recommendations.
 - **Affected Products (CPE)**: Filterable table of affected vendor software and versions from NIST NVD.
 - **Raw Payloads Viewer**: Collapsible JSON inspector for underlying NVD and AI response payloads.
 
 ### 5. Cyberpunk 404 Error Page (`*`)
+
 - Terminal-inspired route fallback with automated redirection controls.
 
 ---
@@ -272,36 +286,40 @@ The frontend is located in [`Frontend/Chatbot/`](file:///c:/Users/jassi/OneDrive
 The FastAPI backend runs at `http://localhost:8000` ([`Backend/api_server.py`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/api_server.py)). Interactive OpenAPI documentation is available at `http://localhost:8000/docs`.
 
 ### Chat & AI Agent Endpoints (7)
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/chats/new` | Creates a new chat session thread. |
-| `GET` | `/api/chats` | Lists all chat session histories with preview messages. |
-| `GET` | `/api/chats/{thread_id}` | Retrieves all messages, message indices, and tool states for a conversation. |
-| `DELETE` | `/api/chats/{thread_id}` | Deletes a conversation and clears associated tool calls. |
-| `POST` | `/api/chats/{thread_id}/message` | Sends user prompt and streams LLM tokens and tool calls via SSE. |
-| `POST` | `/api/chats/{thread_id}/approve` | Submits Human-in-the-Loop authorization decision (`{"action": "accept"|"decline"}`). |
-| `POST` | `/api/chats/{thread_id}/stop` | Cancels an ongoing agent reasoning stream. |
+
+| Method     | Endpoint                           | Description                                                                  |
+| ---------- | ---------------------------------- | ---------------------------------------------------------------------------- |
+| `POST`   | `/api/chats/new`                 | Creates a new chat session thread.                                           |
+| `GET`    | `/api/chats`                     | Lists all chat session histories with preview messages.                      |
+| `GET`    | `/api/chats/{thread_id}`         | Retrieves all messages, message indices, and tool states for a conversation. |
+| `DELETE` | `/api/chats/{thread_id}`         | Deletes a conversation and clears associated tool calls.                     |
+| `POST`   | `/api/chats/{thread_id}/message` | Sends user prompt and streams LLM tokens and tool calls via SSE.             |
+| `POST`   | `/api/chats/{thread_id}/approve` | Submits Human-in-the-Loop authorization decision (`{"action": "accept"       |
+| `POST`   | `/api/chats/{thread_id}/stop`    | Cancels an ongoing agent reasoning stream.                                   |
 
 ### Engine Lifecycle & Streaming Endpoints (4)
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/engine/{engine_thread_id}/stream` | Server-Sent Events (SSE) stream for real-time progress events of a running engine. |
-| `POST` | `/api/engine/{engine_thread_id}/stop` | Pauses/stops a running background engine cooperatively. |
-| `POST` | `/api/engine/{engine_thread_id}/resume` | Resumes a paused engine from its latest phase checkpoint. |
-| `GET` | `/api/chats/{thread_id}/engines` | Lists running and paused scanning engines associated with a chat. |
+
+| Method   | Endpoint                                  | Description                                                                        |
+| -------- | ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GET`  | `/api/engine/{engine_thread_id}/stream` | Server-Sent Events (SSE) stream for real-time progress events of a running engine. |
+| `POST` | `/api/engine/{engine_thread_id}/stop`   | Pauses/stops a running background engine cooperatively.                            |
+| `POST` | `/api/engine/{engine_thread_id}/resume` | Resumes a paused engine from its latest phase checkpoint.                          |
+| `GET`  | `/api/chats/{thread_id}/engines`        | Lists running and paused scanning engines associated with a chat.                  |
 
 ### Threat Search & OSINT Intelligence Endpoints (4)
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/search/filters` | Returns all 43 supported Shodan search filters grouped by category. |
-| `GET` | `/api/search` | Queries local database using Shodan filter syntax (`?q=...&page=1&page_size=20`). |
-| `GET` | `/api/search/ip/{ip_address}` | Retrieves full host intelligence (Shodan passive, Nmap active, ACK firewall, SSL, CVEs). |
-| `GET` | `/api/search/cve/{cve_id}` | Retrieves full NVD metrics, CPEs, OSINT ATT&CK analysis, EPSS score, KEV status, and **affected local assets**. |
+
+| Method  | Endpoint                        | Description                                                                                                    |
+| ------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET` | `/api/search/filters`         | Returns all 43 supported Shodan search filters grouped by category.                                            |
+| `GET` | `/api/search`                 | Queries local database using Shodan filter syntax (`?q=...&page=1&page_size=20`).                            |
+| `GET` | `/api/search/ip/{ip_address}` | Retrieves full host intelligence (Shodan passive, Nmap active, ACK firewall, SSL, CVEs).                       |
+| `GET` | `/api/search/cve/{cve_id}`    | Retrieves full NVD metrics, CPEs, OSINT analysis, EPSS score, KEV status, and **affected local assets**. |
 
 ### System & Health Endpoints (2)
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/stats` | Returns database statistics (total hosts, scans, ports, CVEs). |
+
+| Method  | Endpoint        | Description                                                              |
+| ------- | --------------- | ------------------------------------------------------------------------ |
+| `GET` | `/api/stats`  | Returns database statistics (total hosts, scans, ports, CVEs).           |
 | `GET` | `/api/health` | Health check endpoint returning system status and database connectivity. |
 
 ---
@@ -310,7 +328,8 @@ The FastAPI backend runs at `http://localhost:8000` ([`Backend/api_server.py`](f
 
 Data is stored in PostgreSQL (`cti_db`). Tables are initialized automatically on startup by [`db_manager.py`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/db_manager.py) and [`chat_persistence.py`](file:///c:/Users/jassi/OneDrive/Documents/CTI_V2/Backend/chat_persistence.py):
 
-### CTI Reconnaissance Tables (10 tables)
+### CTI Reconnaissance Tables (9 tables)
+
 1. **`hosts`**: Central inventory of scanned IPs (`ip` INET UNIQUE, `country`, `city`, `organization`, `isp`, `asn`, `os`, `tags` JSONB, `first_seen`, `last_updated`). Indexes on `ip`, `country`, `asn`, `organization`, `tags` (GIN).
 2. **`scans`**: Historical scan snapshots per host (`host_id` FK, `source`, `source_last_seen` DATE, `scraped_at`, `raw_data` JSONB, `metadata` JSONB). Indexes on `host_id`, `source`, `scraped_at` DESC, deduplication unique on `(host_id, source, source_last_seen)`.
 3. **`ports`**: Discovered ports, services, and banners (`scan_id` FK, `port_number`, `protocol` DEFAULT 'tcp', `state` DEFAULT 'open', `service`, `version`, `http_title`, `banner`, `timestamp` DATE, `extra` JSONB). Indexes on `scan_id`, `port_number`, `service`.
@@ -318,46 +337,51 @@ Data is stored in PostgreSQL (`cti_db`). Tables are initialized automatically on
 5. **`technologies`**: Detected web technologies and libraries (`scan_id` FK, `category`, `name`, `version`). Indexes on `scan_id`, `name`.
 6. **`cve_details`**: Normalized NIST NVD intelligence (`cve_id` UNIQUE, `description`, `cwe_id`, `cwe_name`, `cvss_version`, `cvss_vector`, `attack_vector`, `attack_complexity`, `privileges_required`, `user_interaction`, `scope`, `confidentiality_impact`, `integrity_impact`, `availability_impact`, `base_score` FLOAT, `severity`, `exploit_available` BOOLEAN, `epss_score` FLOAT, `epss_percentile` FLOAT, `kev_listed` BOOLEAN, `published_date`, `last_modified_date`, `reference_urls` JSONB, `nvd_raw` JSONB). Indexes on `cve_id`, `severity`, `base_score` DESC.
 7. **`cve_affected_products`**: CPE hardware/software configurations from NVD (`cve_detail_id` FK, `vendor`, `product`, `version`, `affected_platform`). Indexes on `cve_detail_id`, `vendor`, `product`.
-8. **`cve_analysis`**: OSINT-derived threat analyses (`cve_detail_id` FK UNIQUE, `title`, `exploitation_info` JSONB (EPSS, KEV, exploit sources), `mitigations` JSONB, `detection_recommendations` JSONB, `vulnerability_walkthrough` JSONB, `chatgpt_references` JSONB (OSINT source references), `chatgpt_raw` JSONB (full OSINT data), `analyzed_at`). Index on `cve_detail_id`.
-9. **`cve_mitre_mappings`**: MITRE ATT&CK framework mappings from CWE→CAPEC→ATT&CK STIX chain (`cve_analysis_id` FK, `tactic_id`, `tactic_name`, `technique_id`, `technique_name`, `justification`). Indexes on `cve_analysis_id`, `technique_id`.
-10. **`nmap_scan_checkpoints`**: Per-phase state checkpoints for 9-phase Nmap scanner (`ip` INET, `engine_thread_id`, `last_phase` INT, `state_data` JSONB, `updated_at`, UNIQUE on `(ip, engine_thread_id)`). Index on `ip`.
+8. **`cve_analysis`**: OSINT-derived threat analyses (`cve_detail_id` FK UNIQUE, `title`, `exploitation_info` JSONB (EPSS, KEV, exploit sources), `mitigations` JSONB, `detection_recommendations` JSONB, `vulnerability_walkthrough` JSONB, `osint_references` JSONB (OSINT source references), `enrichment_raw` JSONB (full OSINT data), `analyzed_at`). Index on `cve_detail_id`.
+9. **`nmap_scan_checkpoints`**: Per-phase state checkpoints for 9-phase Nmap scanner (`ip` INET, `engine_thread_id`, `last_phase` INT, `state_data` JSONB, `updated_at`, UNIQUE on `(ip, engine_thread_id)`). Index on `ip`.
 
 ### Chat & Agent Persistence Tables (3 tables)
-11. **`chat_messages`**: Chat conversation history with token-level streaming persistence (`thread_id`, `role` user/assistant, `content`, `message_index`, `is_complete` BOOLEAN, `created_at`, `updated_at`). Index on `(thread_id, message_index)`.
-12. **`tool_calls`**: Engine invocation tracking with live progress JSONB (`thread_id`, `tool_call_id` UNIQUE, `tool_name`, `engine_thread_id`, `input_data` JSONB, `status` running/paused/done/error, `progress` JSONB, `result_summary`, `message_index`, `created_at`, `updated_at`). Indexes on `(thread_id, created_at DESC)`, `tool_call_id`.
-13. **LangGraph Checkpoint Tables** (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`): Internal state tables managed by `PostgresSaver` for LangGraph ReAct agent and engine state persistence.
+
+10. **`chat_messages`**: Chat conversation history with token-level streaming persistence (`thread_id`, `role` user/assistant, `content`, `message_index`, `is_complete` BOOLEAN, `created_at`, `updated_at`). Index on `(thread_id, message_index)`.
+11. **`tool_calls`**: Engine invocation tracking with live progress JSONB (`thread_id`, `tool_call_id` UNIQUE, `tool_name`, `engine_thread_id`, `input_data` JSONB, `status` running/paused/done/error, `progress` JSONB, `result_summary`, `message_index`, `created_at`, `updated_at`). Indexes on `(thread_id, created_at DESC)`, `tool_call_id`.
+12. **LangGraph Checkpoint Tables** (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`): Internal state tables managed by `PostgresSaver` for LangGraph ReAct agent and engine state persistence.
 
 ---
 
 ## Prerequisites
 
-| Software | Version | Purpose |
-|---|---|---|
-| **Python** | ≥ 3.14 | Core backend runtime |
-| **uv** | Latest | High-performance Python package and venv manager |
-| **Node.js** | ≥ 18.0 | React / Vite frontend runtime |
-| **PostgreSQL** | ≥ 16 | Relational CTI data store & LangGraph checkpointer |
-| **Nmap** | Latest | Network port scanner (must be available in system `PATH`) |
-| **Playwright** | Latest | Browser automation for Shodan and ChatGPT |
-| **Groq API Key** | — | High-speed LLM inference for ReAct agent & query generation |
-| **NVD API Key** | — | Optional but recommended for NIST NVD API rate limits |
+| Software               | Version | Purpose                                                     |
+| ---------------------- | ------- | ----------------------------------------------------------- |
+| **Python**       | ≥ 3.14 | Core backend runtime                                        |
+| **uv**           | Latest  | High-performance Python package and venv manager            |
+| **Node.js**      | ≥ 18.0 | React / Vite frontend runtime                               |
+| **PostgreSQL**   | ≥ 16   | Relational CTI data store & LangGraph checkpointer          |
+| **Nmap**         | Latest  | Network port scanner (must be available in system `PATH`) |
+| **Playwright**   | Latest  | Browser automation for Shodan web scraping                  |
+| **Groq API Key** | —      | High-speed LLM inference for ReAct agent & query generation |
+| **NVD API Key**  | —      | Optional but recommended for NIST NVD API rate limits       |
 
 ---
 
 ## Installation & Setup
 
 ### 1. Clone Repository
+
 ```bash
 git clone https://github.com/jassi789012/CTI_v2.git
 cd CTI_v2
 ```
 
 ### 2. Environment & Python Dependencies
+
 Using [uv](https://docs.astral.sh/uv/):
+
 ```bash
 uv sync
 ```
+
 *Alternatively, using standard virtualenv:*
+
 ```bash
 python -m venv .venv
 # Windows:
@@ -369,20 +393,26 @@ pip install -e .
 ```
 
 ### 3. Playwright Browser Installation
+
 Install the required Chromium binaries for browser scraping:
+
 ```bash
 playwright install chromium
 ```
 
 ### 4. PostgreSQL Configuration
+
 1. Ensure PostgreSQL service is running on `localhost:5432`.
 2. Connect to PostgreSQL and create the database:
+
 ```sql
 CREATE DATABASE cti_db;
 ```
 
 ### 5. Environment Variables (`.env`)
+
 Create a `.env` file in the project root directory:
+
 ```env
 # ─── Shodan Credentials ──────────────────────────────────────────────────────
 shodan_user=your_shodan_username
@@ -404,42 +434,36 @@ GROQ_API_KEY=your_groq_api_key_here
 NIST_API_KEY=your_nist_api_key_here
 ```
 
-### 6. ChatGPT Accounts Setup
-To enable zero-cost ChatGPT vulnerability analysis, register at least one free ChatGPT account:
-```bash
-cd Backend/cve_maper
-python add_chatgpt_account.py
-```
-Follow the interactive prompt:
-- Enter an account label (e.g., `account1`).
-- Playwright opens a browser window.
-- Manually log in to your ChatGPT account.
-- Press Enter in the terminal to save the persistent session profile to `Backend/cve_maper/.accounts/`.
-- *(Optional)* Add multiple accounts to automatically bypass hourly rate limits.
-
 ---
 
 ## Running the Platform
 
 ### Starting the API Server
+
 From the `Backend` directory:
+
 ```bash
 cd Backend
 python api_server.py
 ```
+
 - API Server: `http://localhost:8000`
 - Interactive OpenAPI Docs: `http://localhost:8000/docs`
 
 ### Starting the Frontend UI
+
 From the `Frontend/Chatbot` directory:
+
 ```bash
 cd Frontend/Chatbot
 npm install
 npm run dev
 ```
+
 - Access the web application at `http://localhost:5173`.
 
 ### CLI Interactive Mode
+
 You can also run any of the engines or agent directly from the command line:
 
 ```bash
@@ -477,7 +501,7 @@ CTI_V2/
 │   ├── main_agent.py                 # LangGraph ReAct agent with HITL approval
 │   ├── engine_manager.py             # Background engine lifecycle manager
 │   ├── engine_progress.py            # Real-time progress queues & cancel events
-│   ├── db_manager.py                 # Core CTI PostgreSQL schema (10 tables) & query logic
+│   ├── db_manager.py                 # Core CTI PostgreSQL schema (9 tables) & query logic
 │   ├── chat_persistence.py           # Chat history & tool call tracking (3 tables)
 │   ├── cve_extractor.py              # Service banner & output CVE extractor
 │   │
@@ -493,10 +517,8 @@ CTI_V2/
 │   ├── def_nmap/                     # Nmap reconnaissance module
 │   │   └── nmap_scanner.py           # 9-Phase full-spectrum scanner with checkpoints
 │   │
-│   ├── cve_maper/                    # Dual-source vulnerability enrichment
-│   │   ├── cve_mapper.py             # NVD API v2 client + Playwright ChatGPT engine
-│   │   ├── add_chatgpt_account.py    # Multi-account registration CLI utility
-│   │   └── .accounts/                # Persistent Playwright browser profiles
+│   ├── cve_maper/                    # Multi-source OSINT vulnerability enrichment
+│   │   └── cve_mapper.py             # NVD + OSINT enrichment (EPSS, KEV, CVE.org, OSV, Exploit-DB)
 │   │
 │   └── query_gen/                    # AI query generation module
 │       └── query_gen_ai.py           # Groq LLM Shodan dork generator
@@ -514,7 +536,7 @@ CTI_V2/
         │   └── pages/                # Modular page views
         │       ├── SearchPage.jsx    # 43-Filter Shodan threat search & facet aggregations
         │       ├── IpDetailPage.jsx  # Deep host inspection (Nmap + Shodan + ACK firewall)
-        │       ├── CveDetailPage.jsx # CVE telemetry, ATT&CK mapping & local affected assets
+        │       ├── CveDetailPage.jsx # CVE telemetry, EPSS/KEV data & local affected assets
         │       └── NotFoundPage.jsx  # Cyberpunk-styled 404 error page
         │
         ├── package.json              # Frontend dependencies & scripts

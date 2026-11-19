@@ -1619,3 +1619,87 @@
   transform: translateY(-1px);
   box-shadow: 0 4px 14px rgba(245, 158, 11, 0.5);
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Internet Connectivity Banner & Toast
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.connectivity-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 20px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  animation: slideDown 0.3s ease-out;
+}
+
+.connectivity-banner.offline {
+  background: linear-gradient(135deg, #991b1b, #b91c1c);
+  color: #fecaca;
+  border-bottom: 1px solid rgba(248, 113, 113, 0.3);
+  box-shadow: 0 2px 12px rgba(153, 27, 27, 0.4);
+}
+
+.connectivity-toast {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  animation: slideInRight 0.35s ease-out;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(12px);
+}
+
+.connectivity-toast.disconnect {
+  background: rgba(153, 27, 27, 0.9);
+  color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+}
+
+.connectivity-toast.reconnect {
+  background: rgba(20, 83, 45, 0.9);
+  color: #bbf7d0;
+  border: 1px solid rgba(74, 222, 128, 0.3);
+}
+
+.toast-dismiss {
+  background: none;
+  border: none;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  transition: opacity 0.15s;
+}
+
+.toast-dismiss:hover {
+  opacity: 1;
+}
+
+@keyframes slideDown {
+  from { transform: translateY(-100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}

@@ -173,7 +173,7 @@ CREATE INDEX IF NOT EXISTS idx_cve_ap_detail_id ON cve_affected_products (cve_de
 CREATE INDEX IF NOT EXISTS idx_cve_ap_vendor    ON cve_affected_products (vendor);
 CREATE INDEX IF NOT EXISTS idx_cve_ap_product   ON cve_affected_products (product);
 
--- 8. CVE Analysis — OSINT enrichment (EPSS, KEV, CVE.org, OSV, ATT&CK STIX)
+-- 8. CVE Analysis — OSINT enrichment (EPSS, KEV, CVE.org, OSV, Exploit-DB)
 CREATE TABLE IF NOT EXISTS cve_analysis (
     id                        SERIAL PRIMARY KEY,
     cve_detail_id             INT NOT NULL UNIQUE REFERENCES cve_details(id) ON DELETE CASCADE,
@@ -182,26 +182,13 @@ CREATE TABLE IF NOT EXISTS cve_analysis (
     mitigations               JSONB,
     detection_recommendations JSONB,
     vulnerability_walkthrough JSONB,
-    chatgpt_references        JSONB,
-    chatgpt_raw               JSONB,
+    osint_references          JSONB,
+    enrichment_raw            JSONB,
     analyzed_at               TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_cve_analysis_detail_id ON cve_analysis (cve_detail_id);
 
--- 9. CVE MITRE ATT&CK Mappings — from STIX CWE→CAPEC→ATT&CK chain
-CREATE TABLE IF NOT EXISTS cve_mitre_mappings (
-    id               SERIAL PRIMARY KEY,
-    cve_analysis_id  INT NOT NULL REFERENCES cve_analysis(id) ON DELETE CASCADE,
-    tactic_id        TEXT,
-    tactic_name      TEXT,
-    technique_id     TEXT,
-    technique_name   TEXT,
-    justification    TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_cve_mitre_analysis_id  ON cve_mitre_mappings (cve_analysis_id);
-CREATE INDEX IF NOT EXISTS idx_cve_mitre_technique_id ON cve_mitre_mappings (technique_id);
 
 -- 10. Nmap scan phase checkpoints (for resume support)
 CREATE TABLE IF NOT EXISTS nmap_scan_checkpoints (
@@ -264,6 +251,30 @@ class DBManager:
                         ADD COLUMN IF NOT EXISTS epss_score FLOAT,
                         ADD COLUMN IF NOT EXISTS epss_percentile FLOAT,
                         ADD COLUMN IF NOT EXISTS kev_listed BOOLEAN DEFAULT FALSE;
+                """)
+                # Migration: rename legacy chatgpt_* columns to OSINT names
+                cur.execute("""
+                    DO $$
+                    BEGIN
+                        IF EXISTS (
+                            SELECT 1 FROM information_schema.columns
+                            WHERE table_name = 'cve_analysis' AND column_name = 'chatgpt_references'
+                        ) THEN
+                            ALTER TABLE cve_analysis RENAME COLUMN chatgpt_references TO osint_references;
+                        END IF;
+                        IF EXISTS (
+                            SELECT 1 FROM information_schema.columns
+                            WHERE table_name = 'cve_analysis' AND column_name = 'chatgpt_raw'
+                        ) THEN
+                            ALTER TABLE cve_analysis RENAME COLUMN chatgpt_raw TO enrichment_raw;
+                        END IF;
+                        IF EXISTS (
+                            SELECT 1 FROM information_schema.columns
+                            WHERE table_name = 'cve_mitre_mappings'
+                        ) THEN
+                            DROP TABLE cve_mitre_mappings;
+                        END IF;
+                    END $$;
                 """)
             self.conn.commit()
             print("[+] Database tables initialized successfully.")
@@ -915,14 +926,14 @@ class DBManager:
             print(f"[-] Error saving NVD data for {cve_id}: {e}")
             raise
 
-    def save_cve_analysis(self, cve_id: str, chatgpt_parsed: dict) -> int:
+    def save_cve_analysis(self, cve_id: str, analysis_data: dict) -> int:
         """
         Save OSINT enrichment analysis for a CVE. Returns the cve_analysis_id.
 
-        chatgpt_parsed is the analysis dict (historically from ChatGPT,
-        now from OSINT sources) containing:
+        analysis_data is the analysis dict produced by the OSINT pipeline
+        containing:
             title, exploitation, mitigations, detection_recommendations,
-            vulnerability_walkthrough, mitre_attack_mapping, references
+            vulnerability_walkthrough, references
         """
         try:
             # Get the cve_detail_id
@@ -942,8 +953,8 @@ class DBManager:
                     INSERT INTO cve_analysis (
                         cve_detail_id, title, exploitation_info,
                         mitigations, detection_recommendations,
-                        vulnerability_walkthrough, chatgpt_references,
-                        chatgpt_raw
+                        vulnerability_walkthrough, osint_references,
+                        enrichment_raw
                     ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (cve_detail_id) DO UPDATE SET
                         title                     = EXCLUDED.title,
@@ -951,47 +962,24 @@ class DBManager:
                         mitigations               = EXCLUDED.mitigations,
                         detection_recommendations = EXCLUDED.detection_recommendations,
                         vulnerability_walkthrough = EXCLUDED.vulnerability_walkthrough,
-                        chatgpt_references        = EXCLUDED.chatgpt_references,
-                        chatgpt_raw               = EXCLUDED.chatgpt_raw,
+                        osint_references          = EXCLUDED.osint_references,
+                        enrichment_raw            = EXCLUDED.enrichment_raw,
                         analyzed_at               = NOW()
                     RETURNING id
                 """, (
                     cve_detail_id,
-                    chatgpt_parsed.get("title"),
-                    Json(chatgpt_parsed.get("exploitation", {})),
-                    Json(chatgpt_parsed.get("mitigations", [])),
-                    Json(chatgpt_parsed.get("detection_recommendations", [])),
-                    Json(chatgpt_parsed.get("vulnerability_walkthrough", [])),
-                    Json(chatgpt_parsed.get("references", [])),
-                    Json(chatgpt_parsed),
+                    analysis_data.get("title"),
+                    Json(analysis_data.get("exploitation", {})),
+                    Json(analysis_data.get("mitigations", [])),
+                    Json(analysis_data.get("detection_recommendations", [])),
+                    Json(analysis_data.get("vulnerability_walkthrough", [])),
+                    Json(analysis_data.get("references", [])),
+                    Json(analysis_data),
                 ))
                 analysis_id = cur.fetchone()[0]
 
-            # Delete old MITRE mappings and insert new ones
-            with self.conn.cursor() as cur:
-                cur.execute(
-                    "DELETE FROM cve_mitre_mappings WHERE cve_analysis_id = %s",
-                    (analysis_id,)
-                )
-                for mapping in chatgpt_parsed.get("mitre_attack_mapping", []):
-                    cur.execute("""
-                        INSERT INTO cve_mitre_mappings (
-                            cve_analysis_id, tactic_id, tactic_name,
-                            technique_id, technique_name, justification
-                        ) VALUES (%s, %s, %s, %s, %s, %s)
-                    """, (
-                        analysis_id,
-                        mapping.get("tactic_id"),
-                        mapping.get("tactic_name"),
-                        mapping.get("technique_id"),
-                        mapping.get("technique_name"),
-                        mapping.get("justification"),
-                    ))
-
             self.conn.commit()
-            mitre_count = len(chatgpt_parsed.get("mitre_attack_mapping", []))
-            print(f"[+] CVE {cve_id}: OSINT analysis saved "
-                  f"(id={analysis_id}, {mitre_count} MITRE mappings).")
+            print(f"[+] CVE {cve_id}: OSINT analysis saved (id={analysis_id}).")
             return analysis_id
 
         except Exception as e:
@@ -1018,7 +1006,7 @@ class DBManager:
             return detail
 
     def get_cve_full(self, cve_id: str) -> dict:
-        """Get CVE details + OSINT analysis + MITRE mappings."""
+        """Get CVE details + OSINT analysis."""
         detail = self.get_cve_detail(cve_id)
         if not detail:
             return None
@@ -1031,11 +1019,6 @@ class DBManager:
             analysis = cur.fetchone()
             if analysis:
                 analysis = dict(analysis)
-                cur.execute(
-                    "SELECT * FROM cve_mitre_mappings WHERE cve_analysis_id = %s",
-                    (analysis["id"],)
-                )
-                analysis["mitre_mappings"] = [dict(r) for r in cur.fetchall()]
                 detail["analysis"] = analysis
 
         return detail

@@ -37,6 +37,7 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extras import Json, RealDictCursor
 from dotenv import load_dotenv
+from urllib.parse import quote_plus
 
 # ─── Load environment ────────────────────────────────────────────────────────
 ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
@@ -45,8 +46,8 @@ load_dotenv(dotenv_path=ENV_PATH)
 
 def _get_conn_string() -> str:
     return (
-        f"postgresql://{os.getenv('PG_USER', 'postgres')}:"
-        f"{os.getenv('PG_PASSWORD', '')}@"
+        f"postgresql://{quote_plus(os.getenv('PG_USER', 'postgres'))}:"
+        f"{quote_plus(os.getenv('PG_PASSWORD', ''))}@"
         f"{os.getenv('PG_HOST', 'localhost')}:"
         f"{os.getenv('PG_PORT', '5432')}/"
         f"{os.getenv('PG_DATABASE', 'cti_db')}"

@@ -10,7 +10,6 @@ threat intelligence from multiple free OSINT sources:
   4. FIRST EPSS   — Exploit Prediction Scoring System
   5. OSV.dev      — open-source affected packages
   6. Exploit-DB   — exploit reference extraction from NVD refs
-  7. MITRE ATT&CK — technique mapping via CWE→CAPEC→ATT&CK chain
 
 All OSINT sources are fetched **in parallel** per CVE using
 ThreadPoolExecutor, with per-source thread-safe rate limiters.
@@ -150,11 +149,8 @@ class CachedCatalog:
         with self._lock:
             if self._data is not None and (time.time() - self._fetched_at) < self.ttl:
                 return self._data
-            need_fetch = True
 
-        if not need_fetch:
-            return self._data
-
+        # Download outside the lock to avoid blocking other threads
         tag = f"[{self.name}] " if self.name else ""
         print(f"  {tag}Downloading catalog...")
         try:
@@ -181,140 +177,6 @@ _kev_catalog = CachedCatalog(
     name="CISA-KEV",
 )
 
-_attack_stix = CachedCatalog(
-    "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/"
-    "master/enterprise-attack/enterprise-attack.json",
-    ttl=86400,
-    name="ATT&CK-STIX",
-)
-
-_capec_stix = CachedCatalog(
-    "https://raw.githubusercontent.com/mitre/cti/"
-    "master/capec/2.1/stix-capec.json",
-    ttl=86400,
-    name="CAPEC-STIX",
-)
-
-
-# ═════════════════════════════════════════════════════════════════════════════
-# ATT&CK Mapping Index  (CWE → CAPEC → ATT&CK technique)
-# ═════════════════════════════════════════════════════════════════════════════
-
-_attack_index: dict | None = None
-_attack_index_lock = threading.Lock()
-
-
-def _build_attack_index() -> dict:
-    """
-    Build a lookup  CWE-ID → list[{technique_id, technique_name, tactic_id,
-    tactic_name, justification}]  by chaining CAPEC STIX and ATT&CK STIX.
-    """
-    # ── 1. ATT&CK STIX: parse tactics (shortname → tactic_id/name) ──────
-    attack_data = _attack_stix.get_raw()
-    if not attack_data:
-        return {}
-
-    shortname_to_tactic: dict[str, dict] = {}
-    for obj in attack_data.get("objects", []):
-        if obj.get("type") == "x-mitre-tactic":
-            for ref in obj.get("external_references", []):
-                if ref.get("source_name") == "mitre-attack":
-                    shortname_to_tactic[obj.get("x_mitre_shortname", "")] = {
-                        "tactic_id": ref.get("external_id", ""),
-                        "tactic_name": obj.get("name", ""),
-                    }
-
-    # ── 2. ATT&CK STIX: parse techniques (CAPEC → techniques) ───────────
-    capec_to_techniques: dict[str, list[dict]] = {}
-    for obj in attack_data.get("objects", []):
-        if obj.get("type") != "attack-pattern":
-            continue
-        if obj.get("revoked") or obj.get("x_mitre_deprecated"):
-            continue
-
-        tech_id = None
-        tech_name = obj.get("name", "")
-        capec_ids = []
-        for ref in obj.get("external_references", []):
-            if ref.get("source_name") == "mitre-attack":
-                tech_id = ref.get("external_id")
-            elif ref.get("source_name") == "capec":
-                capec_ids.append(ref.get("external_id", ""))
-
-        if not tech_id:
-            continue
-
-        # Resolve kill-chain phases to tactic IDs/names
-        tactics = []
-        for phase in obj.get("kill_chain_phases", []):
-            if phase.get("kill_chain_name") == "mitre-attack":
-                info = shortname_to_tactic.get(phase.get("phase_name", ""))
-                if info:
-                    tactics.append(info)
-
-        for capec_id in capec_ids:
-            capec_to_techniques.setdefault(capec_id, []).append({
-                "technique_id": tech_id,
-                "technique_name": tech_name,
-                "tactics": tactics,
-            })
-
-    # ── 3. CAPEC STIX: parse CWE → CAPEC mapping ────────────────────────
-    capec_data = _capec_stix.get_raw()
-    if not capec_data:
-        # Without CAPEC data we can't map CWE → ATT&CK
-        return {}
-
-    cwe_to_capec: dict[str, set[str]] = {}
-    for obj in capec_data.get("objects", []):
-        if obj.get("type") != "attack-pattern":
-            continue
-        capec_id = None
-        cwe_ids: list[str] = []
-        for ref in obj.get("external_references", []):
-            src = ref.get("source_name", "")
-            if src == "capec":
-                capec_id = ref.get("external_id")
-            elif src == "cwe":
-                cwe_ids.append(ref.get("external_id", ""))
-        if capec_id:
-            for cwe_id in cwe_ids:
-                cwe_to_capec.setdefault(cwe_id, set()).add(capec_id)
-
-    # ── 4. Chain: CWE → CAPEC → ATT&CK techniques ───────────────────────
-    cwe_to_attack: dict[str, list[dict]] = {}
-    for cwe_id, capec_ids in cwe_to_capec.items():
-        techniques: list[dict] = []
-        seen: set[str] = set()
-        for capec_id in capec_ids:
-            for tech in capec_to_techniques.get(capec_id, []):
-                tid = tech["technique_id"]
-                if tid in seen:
-                    continue
-                seen.add(tid)
-                for tactic in (tech["tactics"] or [{"tactic_id": "", "tactic_name": "Unknown"}]):
-                    techniques.append({
-                        "tactic_id": tactic.get("tactic_id", ""),
-                        "tactic_name": tactic.get("tactic_name", "Unknown"),
-                        "technique_id": tid,
-                        "technique_name": tech["technique_name"],
-                        "justification": f"Mapped via CWE→CAPEC→ATT&CK chain "
-                                         f"({cwe_id} → {capec_id} → {tid})",
-                    })
-        if techniques:
-            cwe_to_attack[cwe_id] = techniques
-
-    print(f"  [ATT&CK] Index built: {len(cwe_to_attack)} CWEs mapped")
-    return cwe_to_attack
-
-
-def _get_attack_index() -> dict:
-    """Lazy-initialize and return the CWE→ATT&CK index."""
-    global _attack_index
-    with _attack_index_lock:
-        if _attack_index is None:
-            _attack_index = _build_attack_index()
-        return _attack_index
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -474,11 +336,7 @@ def _extract_cvss(metrics: dict) -> dict:
             result["integrity_impact"] = cvss.get("integrityImpact")
             result["availability_impact"] = cvss.get("availabilityImpact")
             result["base_score"] = cvss.get("baseScore")
-            result["severity"] = entries[0].get("exploitabilityScore") and \
-                cvss.get("baseSeverity")
-            # baseSeverity is directly in cvssData for v3
-            if not result["severity"]:
-                result["severity"] = cvss.get("baseSeverity")
+            result["severity"] = cvss.get("baseSeverity")
             return result
 
     # Fallback to CVSS v2
@@ -719,12 +577,6 @@ def _extract_exploit_refs(reference_urls: list) -> dict:
     }
 
 
-def _build_attack_mappings_for_cwe(cwe_id: str | None) -> list[dict]:
-    """Return ATT&CK technique mappings for the given CWE ID."""
-    if not cwe_id:
-        return []
-    index = _get_attack_index()
-    return index.get(cwe_id, [])
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -736,7 +588,6 @@ def _enrich_single_cve(cve_id: str, nvd_data: dict) -> dict:
     Enrich a single CVE from all OSINT sources **in parallel**.
     Returns a dict keyed by source name → source result.
     """
-    cwe_id = nvd_data.get("cwe_id") if isinstance(nvd_data, dict) else None
     ref_urls = nvd_data.get("reference_urls", []) if isinstance(nvd_data, dict) else []
 
     tasks = {
@@ -745,11 +596,10 @@ def _enrich_single_cve(cve_id: str, nvd_data: dict) -> dict:
         "kev":      lambda: _fetch_kev_status(cve_id),
         "osv":      lambda: _fetch_osv(cve_id),
         "exploits": lambda: _extract_exploit_refs(ref_urls),
-        "attack":   lambda: _build_attack_mappings_for_cwe(cwe_id),
     }
 
     results: dict = {}
-    with ThreadPoolExecutor(max_workers=6, thread_name_prefix="osint") as pool:
+    with ThreadPoolExecutor(max_workers=5, thread_name_prefix="osint") as pool:
         futures = {pool.submit(fn): name for name, fn in tasks.items()}
         for future in as_completed(futures):
             name = futures[future]
@@ -767,11 +617,11 @@ def _build_analysis_from_osint(cve_id: str, nvd_data: dict,
     """
     Build an analysis dict compatible with ``db_manager.save_cve_analysis()``.
 
-    Must produce the same top-level keys as the old ChatGPT parser so the
+    Must produce the same top-level keys as the OSINT pipeline so the
     existing DB method and frontend rendering work without changes::
 
         title, exploitation, mitigations, detection_recommendations,
-        vulnerability_walkthrough, references, mitre_attack_mapping
+        vulnerability_walkthrough, references
     """
     # ── Title ────────────────────────────────────────────────────────────
     desc = nvd_data.get("description", "") if isinstance(nvd_data, dict) else ""
@@ -816,13 +666,6 @@ def _build_analysis_from_osint(cve_id: str, nvd_data: dict,
 
     # ── Detection Recommendations ────────────────────────────────────────
     detection: list[str] = []
-    attack_mappings = osint.get("attack") or []
-    if isinstance(attack_mappings, list):
-        for mapping in attack_mappings:
-            tid = mapping.get("technique_id", "")
-            tname = mapping.get("technique_name", "")
-            url = f"https://attack.mitre.org/techniques/{tid.replace('.', '/')}/"
-            detection.append(f"Monitor for {tname} ({tid}) — see {url}")
 
     # ── Vulnerability Walkthrough ────────────────────────────────────────
     walkthrough: list[str] = []
@@ -861,18 +704,6 @@ def _build_analysis_from_osint(cve_id: str, nvd_data: dict,
             "source": "OSV.dev",
         })
 
-    # ── MITRE ATT&CK Mapping ────────────────────────────────────────────
-    mitre_mappings: list[dict] = []
-    if isinstance(attack_mappings, list):
-        for m in attack_mappings:
-            mitre_mappings.append({
-                "tactic_id": m.get("tactic_id", ""),
-                "tactic_name": m.get("tactic_name", "Unknown"),
-                "technique_id": m.get("technique_id", ""),
-                "technique_name": m.get("technique_name", ""),
-                "justification": m.get("justification", ""),
-            })
-
     return {
         "title": title,
         "exploitation": exploitation,
@@ -880,8 +711,7 @@ def _build_analysis_from_osint(cve_id: str, nvd_data: dict,
         "detection_recommendations": detection,
         "vulnerability_walkthrough": walkthrough,
         "references": references,
-        "mitre_attack_mapping": mitre_mappings,
-        # Raw OSINT data for debugging / future use (stored in chatgpt_raw)
+        # Raw OSINT data for debugging / future use (stored in enrichment_raw)
         "_osint_sources": {
             "cve_org": cve_org or None,
             "epss": epss or None,
@@ -936,46 +766,48 @@ def fetch_nvd_gen(cve_list: list):
     print(f"  Phase 1: Fetching NVD Data")
     print(f"{'─' * 60}")
 
-    for i, cve_id in enumerate(cve_list, 1):
-        try:
-            from engine_progress import is_cancelled
-            if is_cancelled():
-                raise InterruptedError("Engine cancelled by user")
-        except ImportError:
-            pass
+    try:
+        for i, cve_id in enumerate(cve_list, 1):
+            try:
+                from engine_progress import is_cancelled
+                if is_cancelled():
+                    raise InterruptedError("Engine cancelled by user")
+            except ImportError:
+                pass
 
-        cve_id = cve_id.strip().upper()
-        print(f"\n  [{i}/{total}] {cve_id}")
+            cve_id = cve_id.strip().upper()
+            print(f"\n  [{i}/{total}] {cve_id}")
 
-        # Check if already in DB
-        if db.check_cve_exists(cve_id):
-            print(f"  [=] Already in database, fetching stored data...")
-            existing = db.get_cve_detail(cve_id)
-            if existing:
-                nvd_results[cve_id] = existing
-                yield {
-                    "nvd_data_fetcher": "running",
-                    "nvd_data_fetcher_done": f"{i}/{total}",
-                    "nvd_results": nvd_results,
-                }
-                continue
+            # Check if already in DB
+            if db.check_cve_exists(cve_id):
+                print(f"  [=] Already in database, fetching stored data...")
+                existing = db.get_cve_detail(cve_id)
+                if existing:
+                    nvd_results[cve_id] = existing
+                    yield {
+                        "nvd_data_fetcher": "running",
+                        "nvd_data_fetcher_done": f"{i}/{total}",
+                        "nvd_results": nvd_results,
+                    }
+                    continue
 
-        # Fetch from NVD
-        nvd_data = fetch_nvd_data(cve_id)
-        if nvd_data:
-            db.save_cve_nvd_data(cve_id, nvd_data)
-            nvd_results[cve_id] = nvd_data
-        else:
-            print(f"  [!] Could not fetch NVD data for {cve_id}, skipping.")
+            # Fetch from NVD
+            nvd_data = fetch_nvd_data(cve_id)
+            if nvd_data:
+                db.save_cve_nvd_data(cve_id, nvd_data)
+                nvd_results[cve_id] = nvd_data
+            else:
+                print(f"  [!] Could not fetch NVD data for {cve_id}, skipping.")
 
-        yield {
-            "nvd_data_fetcher": "running",
-            "nvd_data_fetcher_done": f"{i}/{total}",
-            "nvd_results": nvd_results,
-        }
+            yield {
+                "nvd_data_fetcher": "running",
+                "nvd_data_fetcher_done": f"{i}/{total}",
+                "nvd_results": nvd_results,
+            }
 
-    print(f"\n  NVD: {len(nvd_results)}/{total} CVEs fetched successfully.")
-    db.close()
+        print(f"\n  NVD: {len(nvd_results)}/{total} CVEs fetched successfully.")
+    finally:
+        db.close()
 
     yield {
         "nvd_data_fetcher": "completed",
@@ -988,9 +820,9 @@ def enrich_osint_gen(cve_list: list, nvd_results: dict):
     """
     Generator for OSINT enrichment phase (replaces enrich_gpt_gen).
 
-    Fetches data from CVE.org, FIRST EPSS, CISA KEV, OSV.dev,
-    Exploit-DB references, and MITRE ATT&CK STIX — all in parallel
-    per CVE — then saves structured analysis to the database.
+    Fetches data from CVE.org, FIRST EPSS, CISA KEV, OSV.dev, and
+    Exploit-DB references — all in parallel per CVE — then saves
+    structured analysis to the database.
 
     Yields progress dicts after each CVE is processed::
 
@@ -1018,72 +850,72 @@ def enrich_osint_gen(cve_list: list, nvd_results: dict):
 
     print(f"\n{'─' * 60}")
     print(f"  Phase 2: OSINT Enrichment ({total} CVEs)")
-    print(f"  Sources: CVE.org, EPSS, CISA KEV, OSV.dev, Exploit-DB, ATT&CK STIX")
+    print(f"  Sources: CVE.org, EPSS, CISA KEV, OSV.dev, Exploit-DB")
     print(f"{'─' * 60}")
 
     db = DBManager()
     db.init_tables()
     completed = 0
 
-    for i, cve_id in enumerate(cve_list, 1):
-        # ── Cancellation check ───────────────────────────────────────────
-        try:
-            from engine_progress import is_cancelled
-            if is_cancelled():
-                raise InterruptedError("Engine cancelled by user")
-        except ImportError:
-            pass
+    try:
+        for i, cve_id in enumerate(cve_list, 1):
+            # ── Cancellation check ───────────────────────────────────────────
+            try:
+                from engine_progress import is_cancelled
+                if is_cancelled():
+                    raise InterruptedError("Engine cancelled by user")
+            except ImportError:
+                pass
 
-        cve_id = cve_id.strip().upper()
-        print(f"\n  [{i}/{total}] {cve_id}")
+            cve_id = cve_id.strip().upper()
+            print(f"\n  [{i}/{total}] {cve_id}")
 
-        nvd_data = nvd_results.get(cve_id)
-        if not nvd_data:
-            print(f"  [!] No NVD data available, skipping OSINT enrichment.")
+            nvd_data = nvd_results.get(cve_id)
+            if not nvd_data:
+                print(f"  [!] No NVD data available, skipping OSINT enrichment.")
+                yield {
+                    "cve_mapper_osint": "running",
+                    "cve_mapper_osint_done": f"{i}/{total}",
+                }
+                continue
+
+            # ── Fetch from all OSINT sources in parallel ─────────────────────
+            print(f"    Querying 5 OSINT sources in parallel...")
+            osint = _enrich_single_cve(cve_id, nvd_data)
+
+            # ── Build analysis structure ─────────────────────────────────────
+            analysis = _build_analysis_from_osint(cve_id, nvd_data, osint)
+
+            # ── Save to database ─────────────────────────────────────────────
+            db.save_cve_analysis(cve_id, analysis)
+
+            # ── Update EPSS / KEV first-class fields in cve_details ──────────
+            epss = osint.get("epss") or {}
+            kev = osint.get("kev") or {}
+            try:
+                db.update_cve_osint_fields(
+                    cve_id,
+                    epss_score=epss.get("score"),
+                    epss_percentile=epss.get("percentile"),
+                    kev_listed=kev.get("listed", False),
+                )
+            except Exception as e:
+                logger.warning(f"Could not update OSINT fields for {cve_id}: {e}")
+
+            completed += 1
+            src_count = sum(1 for v in osint.values() if v)
+            kev_str = " | KEV ✓" if kev.get("listed") else ""
+            epss_str = f" | EPSS {epss.get('score', 0):.3f}" if epss.get("score") else ""
+            print(f"    [+] Enriched: {src_count} sources{kev_str}{epss_str}")
+
             yield {
                 "cve_mapper_osint": "running",
                 "cve_mapper_osint_done": f"{i}/{total}",
             }
-            continue
 
-        # ── Fetch from all OSINT sources in parallel ─────────────────────
-        print(f"    Querying 6 OSINT sources in parallel...")
-        osint = _enrich_single_cve(cve_id, nvd_data)
-
-        # ── Build analysis structure ─────────────────────────────────────
-        analysis = _build_analysis_from_osint(cve_id, nvd_data, osint)
-
-        # ── Save to database ─────────────────────────────────────────────
-        db.save_cve_analysis(cve_id, analysis)
-
-        # ── Update EPSS / KEV first-class fields in cve_details ──────────
-        epss = osint.get("epss") or {}
-        kev = osint.get("kev") or {}
-        try:
-            db.update_cve_osint_fields(
-                cve_id,
-                epss_score=epss.get("score"),
-                epss_percentile=epss.get("percentile"),
-                kev_listed=kev.get("listed", False),
-            )
-        except Exception as e:
-            logger.warning(f"Could not update OSINT fields for {cve_id}: {e}")
-
-        completed += 1
-        mitre_count = len(analysis.get("mitre_attack_mapping", []))
-        src_count = sum(1 for v in osint.values() if v)
-        kev_str = " | KEV ✓" if kev.get("listed") else ""
-        epss_str = f" | EPSS {epss.get('score', 0):.3f}" if epss.get("score") else ""
-        print(f"    [+] Enriched: {src_count} sources, "
-              f"{mitre_count} MITRE mappings{kev_str}{epss_str}")
-
-        yield {
-            "cve_mapper_osint": "running",
-            "cve_mapper_osint_done": f"{i}/{total}",
-        }
-
-    print(f"\n  OSINT Enrichment: {completed}/{total} CVEs enriched successfully.")
-    db.close()
+        print(f"\n  OSINT Enrichment: {completed}/{total} CVEs enriched successfully.")
+    finally:
+        db.close()
 
     yield {
         "cve_mapper_osint": "completed",
@@ -1107,7 +939,7 @@ def run_pipeline(cve_list: list):
     print(f"{'=' * 60}")
     print(f"  CVEs to process:  {len(cve_list)}")
     print(f"  NVD API key:      {'configured' if NVD_API_KEY else 'NOT SET (slower)'}")
-    print(f"  OSINT sources:    CVE.org, EPSS, CISA KEV, OSV.dev, Exploit-DB, ATT&CK")
+    print(f"  OSINT sources:    CVE.org, EPSS, CISA KEV, OSV.dev, Exploit-DB")
     print(f"{'=' * 60}\n")
 
     # Phase 1: NVD fetch
