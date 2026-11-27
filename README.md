@@ -32,7 +32,7 @@
   - [Chat &amp; AI Agent Endpoints (7)](#chat--ai-agent-endpoints-7)
   - [Engine Lifecycle &amp; Streaming Endpoints (4)](#engine-lifecycle--streaming-endpoints-4)
   - [Threat Search &amp; OSINT Intelligence Endpoints (4)](#threat-search--osint-intelligence-endpoints-4)
-  - [System &amp; Health Endpoints (2)](#system--health-endpoints-2)
+  - [System &amp; Health Endpoints (3)](#system--health-endpoints-3)
 - [Database Architecture](#database-architecture)
 - [Prerequisites](#prerequisites)
 - [Installation &amp; Setup](#installation--setup)
@@ -67,6 +67,9 @@
 - **Multi-Source OSINT Enrichment**: Parallel CVE enrichment from 6 free public sources (NVD, CVE.org, FIRST EPSS, CISA KEV, OSV.dev, Exploit-DB) with per-source thread-safe rate limiters and 24-hour TTL cached catalogs.
 - **Live SSE Streaming**: FastAPI server streams agent reasoning tokens and engine step-by-step execution metrics over Server-Sent Events (SSE).
 - **Modern Chatbot UI with Tool Indicators**: Built with React 19, Vite, and Lucide icons — featuring collapsible tool execution indicators (like modern AI chatbots), formatted query result tables, real-time node progress trackers, pause/resume/stop controls, and GFM markdown rendering.
+- **Internet Connectivity Monitor**: Background daemon thread continuously monitors internet connectivity via TCP socket pings to Cloudflare (`1.1.1.1:53`) and Google DNS (`8.8.8.8:53`). Automatically pauses all running engines when connectivity is lost (3-failure threshold) and resumes them when connection is restored (2-success threshold). The frontend displays a persistent red banner when offline and a green toast notification on reconnect, with engine sidebar showing "Paused (internet)" status for auto-paused engines.
+- **LangSmith Observability**: Optional LangSmith/LangChain tracing integration — set `LANGCHAIN_TRACING_V2=true` and provide a `LANGCHAIN_API_KEY` to stream all agent reasoning, tool calls, and engine execution traces to LangSmith for debugging and monitoring.
+- **Network Resilience**: LLM calls configured with `request_timeout=30` seconds and `max_retries=2` on both Groq ChatGroq instances to handle transient network issues gracefully.
 
 ---
 
@@ -85,13 +88,15 @@
                                                     ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                                     FASTAPI BACKEND (api_server.py)                                    │
-│  • 17 REST & SSE Endpoints             • Server-Sent Events (SSE) Streaming • 43-Filter Dork Search   │
+│  • 18 REST & SSE Endpoints             • Server-Sent Events (SSE) Streaming • 43-Filter Dork Search   │
 │  • Human-in-the-Loop Interruption      • Background Engine Thread Manager   • Local CTI Data APIs      │
+│  • Internet Connectivity Monitor       • LangSmith Observability (optional) • Auto Pause/Resume        │
 └───────────────────────────┬───────────────────────────────────────────┬────────────────────────────────┘
                             │                                           │
                             ▼                                           ▼
 ┌──────────────────────────────────────────────┐       ┌─────────────────────────────────────────────────┐
 │          MAIN AGENT (main_agent.py)          │       │         ENGINE MANAGER (engine_manager.py)      │
+│  • request_timeout=30, max_retries=2         │       │  • Auto-Pause/Resume via ConnectivityMonitor    │
 │  • LangGraph ReAct Agent Loop                │       │  • Background Thread Coordination & Execution   │
 │  • Groq LLM (openai/gpt-oss-120b)            │       │  • Real-time SSE Event Queues (engine_progress) │
 │  • SQLDatabaseToolkit (read-only, schema)     │       │  • Cooperative Thread Interruption & Pause/Stop │
@@ -237,7 +242,7 @@ The frontend is located in [`Frontend/Chatbot/`](file:///c:/Users/jassi/OneDrive
   - **General & Network**: `ip`, `net`, `port`, `asn`, `org`, `isp`, `hostname`, `has_ipv6`, `all`
   - **Geographic**: `country`, `city`, `state`, `region`
   - **Software & Device**: `product`, `version`, `os`, `cpe`, `tag`, `hash`
-  - **Vulnerability & Security**: `vuln`, `has_vuln`, `has_ssl`, `has_screenshot`
+  - **Vulnerability & Security**: `vuln`, `has_vuln`, `has_ssl`, `has_screenshot` — the `vuln:CVE-XXXX-XXXXX` filter directly redirects to the CVE detail page (`/cve/:cveId`) instead of searching hosts.
   - **HTTP & Web-Server**: `http.component`, `http.component_category`, `http.title`, `http.status`, `http.waf`
   - **SSL/TLS & Certificate**: `ssl`, `ssl.version`, `ssl.cert.subject.cn`, `ssl.cert.issuer.cn`, `ssl.ja3s`
   - **SSH**: `ssh.fingerprint`
@@ -315,12 +320,13 @@ The FastAPI backend runs at `http://localhost:8000` ([`Backend/api_server.py`](f
 | `GET` | `/api/search/ip/{ip_address}` | Retrieves full host intelligence (Shodan passive, Nmap active, ACK firewall, SSL, CVEs).                       |
 | `GET` | `/api/search/cve/{cve_id}`    | Retrieves full NVD metrics, CPEs, OSINT analysis, EPSS score, KEV status, and **affected local assets**. |
 
-### System & Health Endpoints (2)
+### System & Health Endpoints (3)
 
-| Method  | Endpoint        | Description                                                              |
-| ------- | --------------- | ------------------------------------------------------------------------ |
-| `GET` | `/api/stats`  | Returns database statistics (total hosts, scans, ports, CVEs).           |
-| `GET` | `/api/health` | Health check endpoint returning system status and database connectivity. |
+| Method  | Endpoint               | Description                                                              |
+| ------- | ---------------------- | ------------------------------------------------------------------------ |
+| `GET` | `/api/stats`         | Returns database statistics (total hosts, scans, ports, CVEs).           |
+| `GET` | `/api/health`        | Health check endpoint returning system status and database connectivity. |
+| `GET` | `/api/connectivity`  | Returns current internet connectivity status (`online` / `offline`) and auto-paused engine states. |
 
 ---
 
@@ -432,6 +438,13 @@ GROQ_API_KEY=your_groq_api_key_here
 # ─── NIST NVD API (CVE Enrichment) ──────────────────────────────────────────
 # Free API key: https://nvd.nist.gov/developers/request-an-api-key
 NIST_API_KEY=your_nist_api_key_here
+
+# ─── LangSmith Observability (Optional) ─────────────────────────────────────
+# Enables full trace logging of agent reasoning, tool calls, and engine runs
+# Free account: https://smith.langchain.com
+LANGCHAIN_TRACING_V2=true
+LANGCHAIN_API_KEY=your_langsmith_api_key_here
+LANGCHAIN_PROJECT=CTI_V2
 ```
 
 ---
@@ -497,9 +510,10 @@ CTI_V2/
 │
 ├── Backend/                          # Python FastAPI & LangGraph backend
 │   ├── README.md                     # Backend modular documentation
-│   ├── api_server.py                 # FastAPI REST (17 endpoints) and SSE streaming server
+│   ├── api_server.py                 # FastAPI REST (18 endpoints) and SSE streaming server
 │   ├── main_agent.py                 # LangGraph ReAct agent with HITL approval
 │   ├── engine_manager.py             # Background engine lifecycle manager
+│   ├── connectivity_monitor.py       # Internet connectivity monitor (auto pause/resume engines)
 │   ├── engine_progress.py            # Real-time progress queues & cancel events
 │   ├── db_manager.py                 # Core CTI PostgreSQL schema (9 tables) & query logic
 │   ├── chat_persistence.py           # Chat history & tool call tracking (3 tables)
