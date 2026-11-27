@@ -35,16 +35,18 @@
   - [System &amp; Health Endpoints (3)](#system--health-endpoints-3)
 - [Database Architecture](#database-architecture)
 - [Prerequisites](#prerequisites)
+  - [API Keys (Free)](#api-keys-free)
 - [Installation &amp; Setup](#installation--setup)
-  - [1. Clone Repository](#1-clone-repository)
-  - [2. Environment &amp; Python Dependencies](#2-environment--python-dependencies)
-  - [3. Playwright Browser Installation](#3-playwright-browser-installation)
-  - [4. PostgreSQL Configuration](#4-postgresql-configuration)
-  - [5. Environment Variables (`.env`)](#5-environment-variables-env)
+  - [Step 1 — Clone the Repository](#step-1--clone-the-repository)
+  - [Step 2 — Install Python Dependencies](#step-2--install-python-dependencies)
+  - [Step 3 — Install Playwright Browser](#step-3--install-playwright-browser)
+  - [Step 4 — Set Up PostgreSQL Database](#step-4--set-up-postgresql-database)
+  - [Step 5 — Configure Environment Variables](#step-5--configure-environment-variables)
 - [Running the Platform](#running-the-platform)
-  - [Starting the API Server](#starting-the-api-server)
-  - [Starting the Frontend UI](#starting-the-frontend-ui)
-  - [CLI Interactive Mode](#cli-interactive-mode)
+  - [Terminal 1 — Start the Backend API Server](#terminal-1--start-the-backend-api-server)
+  - [Terminal 2 — Start the Frontend UI](#terminal-2--start-the-frontend-ui)
+  - [Quick Start Checklist](#quick-start-checklist)
+  - [CLI Interactive Mode (Alternative)](#cli-interactive-mode-alternative)
 - [Project Directory Structure](#project-directory-structure)
 - [Ethics &amp; Disclaimer](#ethics--disclaimer)
 - [License &amp; Author](#license--author)
@@ -356,71 +358,112 @@ Data is stored in PostgreSQL (`cti_db`). Tables are initialized automatically on
 
 ## Prerequisites
 
-| Software               | Version | Purpose                                                     |
-| ---------------------- | ------- | ----------------------------------------------------------- |
-| **Python**       | ≥ 3.14 | Core backend runtime                                        |
-| **uv**           | Latest  | High-performance Python package and venv manager            |
-| **Node.js**      | ≥ 18.0 | React / Vite frontend runtime                               |
-| **PostgreSQL**   | ≥ 16   | Relational CTI data store & LangGraph checkpointer          |
-| **Nmap**         | Latest  | Network port scanner (must be available in system `PATH`) |
-| **Playwright**   | Latest  | Browser automation for Shodan web scraping                  |
-| **Groq API Key** | —      | High-speed LLM inference for ReAct agent & query generation |
-| **NVD API Key**  | —      | Optional but recommended for NIST NVD API rate limits       |
+Before setting up CTI_V2, ensure the following software is installed on your system:
+
+| Software | Version | Purpose | Install Guide |
+|---|---|---|---|
+| **Python** | ≥ 3.14 | Backend runtime | [python.org/downloads](https://www.python.org/downloads/) |
+| **uv** | Latest | Python package & venv manager | [docs.astral.sh/uv](https://docs.astral.sh/uv/) |
+| **Node.js** | ≥ 18.0 | Frontend runtime (React/Vite) | [nodejs.org](https://nodejs.org/) |
+| **PostgreSQL** | ≥ 16 | Database for CTI data & checkpoints | [postgresql.org/download](https://www.postgresql.org/download/) |
+| **Nmap** | Latest | Network port scanner | [nmap.org/download](https://nmap.org/download) |
+
+> [!IMPORTANT]
+> **Nmap** must be added to your system `PATH` so it can be invoked from the terminal. On Windows, the Nmap installer offers to add it automatically — make sure that option is checked.
+
+### API Keys (Free)
+
+You'll need API keys for the AI agent and vulnerability enrichment. All are free:
+
+| Key | Required? | Where to Get It |
+|---|---|---|
+| **Groq API Key** | ✅ Required | [console.groq.com](https://console.groq.com) — powers the AI ReAct agent & query generation |
+| **NIST NVD API Key** | ⚡ Recommended | [nvd.nist.gov/developers/request-an-api-key](https://nvd.nist.gov/developers/request-an-api-key) — raises NVD rate limits from 5 → 50 req/30s |
+| **Shodan Account** | ✅ Required | [account.shodan.io](https://account.shodan.io/) — free account for web scraping (no API key needed, just login credentials) |
+| **LangSmith API Key** | Optional | [smith.langchain.com](https://smith.langchain.com) — trace & debug agent runs (optional but recommended for development) |
 
 ---
 
 ## Installation & Setup
 
-### 1. Clone Repository
+### Step 1 — Clone the Repository
 
 ```bash
 git clone https://github.com/jassi789012/CTI_v2.git
 cd CTI_v2
 ```
 
-### 2. Environment & Python Dependencies
+### Step 2 — Install Python Dependencies
 
-Using [uv](https://docs.astral.sh/uv/):
+**Option A: Using [uv](https://docs.astral.sh/uv/) (Recommended — fast)**
 
 ```bash
 uv sync
 ```
 
-*Alternatively, using standard virtualenv:*
+This reads `pyproject.toml`, creates a virtual environment in `.venv/`, and installs all dependencies in seconds.
+
+**Option B: Using standard pip + virtualenv**
 
 ```bash
+# Create and activate virtual environment
 python -m venv .venv
+
 # Windows:
 .venv\Scripts\activate
 # Linux/macOS:
 source .venv/bin/activate
 
+# Install project with all dependencies
 pip install -e .
 ```
 
-### 3. Playwright Browser Installation
+### Step 3 — Install Playwright Browser
 
-Install the required Chromium binaries for browser scraping:
+The Shodan scraping module uses Playwright Chromium for authenticated web automation. Install the browser binary:
 
 ```bash
 playwright install chromium
 ```
 
-### 4. PostgreSQL Configuration
+> [!NOTE]
+> This downloads a Chromium browser (~150 MB) that Playwright controls programmatically. It does not affect your system browsers.
 
-1. Ensure PostgreSQL service is running on `localhost:5432`.
-2. Connect to PostgreSQL and create the database:
+### Step 4 — Set Up PostgreSQL Database
 
-```sql
-CREATE DATABASE cti_db;
+1. **Start PostgreSQL** — ensure the PostgreSQL service is running on `localhost:5432`.
+
+2. **Create the database** — open a PostgreSQL terminal (`psql`) and run:
+
+   ```sql
+   CREATE DATABASE cti_db;
+   ```
+
+   On Windows with default install:
+   ```bash
+   psql -U postgres -c "CREATE DATABASE cti_db;"
+   ```
+
+> [!TIP]
+> You do **not** need to create any tables manually. All 12 tables are created automatically when the backend starts for the first time via `db_manager.py` and `chat_persistence.py`.
+
+### Step 5 — Configure Environment Variables
+
+Copy the example configuration file and fill in your credentials:
+
+```bash
+# Copy the template
+cp .env.example .env
+
+# Windows (PowerShell):
+Copy-Item .env.example .env
 ```
 
-### 5. Environment Variables (`.env`)
-
-Create a `.env` file in the project root directory:
+Then edit `.env` with your actual values:
 
 ```env
 # ─── Shodan Credentials ──────────────────────────────────────────────────────
+# Your Shodan account login (free account: https://account.shodan.io)
 shodan_user=your_shodan_username
 shodan_password=your_shodan_password
 
@@ -447,40 +490,66 @@ LANGCHAIN_API_KEY=your_langsmith_api_key_here
 LANGCHAIN_PROJECT=CTI_V2
 ```
 
+> [!WARNING]
+> Never commit your `.env` file to version control. It is already listed in `.gitignore`.
+
 ---
 
 ## Running the Platform
 
-### Starting the API Server
+CTI_V2 requires two processes — the **backend API server** and the **frontend dev server**. Open two separate terminals:
 
-From the `Backend` directory:
+### Terminal 1 — Start the Backend API Server
 
 ```bash
 cd Backend
 python api_server.py
 ```
 
-- API Server: `http://localhost:8000`
-- Interactive OpenAPI Docs: `http://localhost:8000/docs`
+You should see output like:
+```
+INFO:     Uvicorn running on http://localhost:8000
+INFO:     Tables initialized successfully
+INFO:     Connectivity monitor started
+```
 
-### Starting the Frontend UI
+| URL | Description |
+|---|---|
+| `http://localhost:8000` | API Server |
+| `http://localhost:8000/docs` | Interactive Swagger API Docs |
 
-From the `Frontend/Chatbot` directory:
+### Terminal 2 — Start the Frontend UI
 
 ```bash
 cd Frontend/Chatbot
-npm install
+npm install       # only needed on first run
 npm run dev
 ```
 
-- Access the web application at `http://localhost:5173`.
+You should see:
+```
+  VITE v8.3.x  ready in Xms
 
-### CLI Interactive Mode
+  ➜  Local:   http://localhost:5173/
+```
 
-You can also run any of the engines or agent directly from the command line:
+**Open `http://localhost:5173`** in your browser to access the CTI platform.
+
+### Quick Start Checklist
+
+After both servers are running, verify everything works:
+
+- [ ] **Backend health**: Open `http://localhost:8000/api/health` — should return `{"status": "ok", "database": "connected"}`
+- [ ] **Frontend loads**: Open `http://localhost:5173` — the AI chat interface should appear
+- [ ] **Create a chat**: Click "New Chat" and ask the agent a question like *"What tables are in the database?"*
+- [ ] **Check connectivity**: Open `http://localhost:8000/api/connectivity` — should return `{"is_online": true}`
+
+### CLI Interactive Mode (Alternative)
+
+You can also run engines or the agent directly from the command line without the web UI:
 
 ```bash
-# Run the Interactive ReAct CTI Agent:
+# Interactive ReAct CTI Agent (chat in terminal):
 python Backend/main_agent.py
 
 # Run Natural Language Query Engine:
